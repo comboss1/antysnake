@@ -36,7 +36,7 @@ export default function Page() {
   const [bulk, setBulk] = useState<Profile[]>([]);
   const [statuses, setStatuses] = useState(false);
   const [trashIds, setTrashIds] = useState<Profile[]>([]);
-  const [withData, setWithData] = useState(false);
+  const [withData, setWithData] = useState(true);
   const [deleting, setDeleting] = useState(false);
   const [quickCreating, setQuickCreating] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
@@ -127,7 +127,7 @@ export default function Page() {
     console.debug("[trash] asked for", list.map((p) => p.id));
     if (list.length === 0) return;
     setTrashIds(list);
-    setWithData(false);
+    setWithData(true);
   };
 
   // Each profile is trashed on its own, so one failure does not stop the rest.

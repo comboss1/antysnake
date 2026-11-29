@@ -25,7 +25,7 @@ export const api = {
   profiles: () => call<Profile[]>("profiles_list"),
   createProfile: (data: Partial<Profile>) => call<Profile>("profiles_create", { data }),
   updateProfile: (id: string, data: Partial<Profile>) => call<Profile>("profiles_update", { id, data }),
-  deleteProfile: (id: string, data = false, purge = false) => call<{ ok: boolean }>("profiles_delete", { id, data, purge }),
+  deleteProfile: (id: string, data = true, purge = false) => call<{ ok: boolean }>("profiles_delete", { id, data, purge }),
   duplicateProfile: (id: string, data = false) => call<Profile>("profiles_duplicate", { id, data }),
   startProfile: (id: string, password?: string) => call<{ ok: boolean; note?: string }>("profiles_start", { id, password }),
   stopProfile: (id: string) => call<{ ok: boolean }>("profiles_stop", { id }),

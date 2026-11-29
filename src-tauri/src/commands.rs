@@ -376,11 +376,10 @@ pub fn profiles_update(state: State<'_, AppState>, id: String, data: Value) -> R
     Ok(view(&state, out))
 }
 
-/// Default: move to the trash (data dir stays in profiledata). data: the data dir moves to
-/// trashedata/<id> with it. purge: skip the trash (with data the data dir is removed).
+/// Default: move to the trash together with its data dir. purge: skip the trash (the data dir is removed).
 #[tauri::command(async)]
 pub fn profiles_delete(app: AppHandle, state: State<'_, AppState>, id: String, data: Option<bool>, purge: Option<bool>) -> Result<Value, String> {
-    let with_data = data.unwrap_or(false);
+    let with_data = data.unwrap_or(true);
     let purge = purge.unwrap_or(false);
     trash_autopurge(&app);
     let mut doomed = None;
