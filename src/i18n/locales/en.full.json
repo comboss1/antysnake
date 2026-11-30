@@ -4846,7 +4846,7 @@
       },
       "importProfiles": {
         "label": "Import",
-        "title": "Bring profiles over from Chrome, Edge or Brave",
+        "title": "Bring profiles over from Chrome, Chromium or Brave",
         "body": "Import copies cookies, logins and extensions from a Chromium profile or an archive into a new Donut profile, ready to launch.",
         "action": "Open Import"
       },

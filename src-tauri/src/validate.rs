@@ -17,7 +17,7 @@ pub fn trim_name(name: &str) -> Result<String, String> {
     if n.is_empty() { return Err("name is required".into()); }
     Ok(n.chars().take(60).collect())
 }
-pub const ENGINE_IDS: [&str; 7] = ["mullvad", "camoufox", "chrome", "edge", "brave", "firefox", "custom"];
+pub const ENGINE_IDS: [&str; 7] = ["mullvad", "camoufox", "chrome", "chromium", "brave", "firefox", "custom"];
 pub fn engine_ok(e: &str) -> bool { ENGINE_IDS.contains(&e) }
 
 /// Absolute path to an existing `.exe` (custom engine). Returns the trimmed path.
@@ -223,7 +223,7 @@ mod tests {
         assert!(main_website_ok("crypto") && main_website_ok("none") && !main_website_ok("CRYPTO"));
         assert!(main_website_ok("binance") && main_website_ok("x") && main_website_ok("bitfinex") && !main_website_ok("myspace"));
         assert!(lib_kind("homepages").is_ok() && lib_kind("../x").is_err());
-        for e in ["mullvad", "camoufox", "chrome", "edge", "brave", "firefox", "custom"] { assert!(engine_ok(e)); }
+        for e in ["mullvad", "camoufox", "chrome", "chromium", "brave", "firefox", "custom"] { assert!(engine_ok(e)); }
         assert!(!engine_ok("opera") && !engine_ok("Chrome"));
     }
 

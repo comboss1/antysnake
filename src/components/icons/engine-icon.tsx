@@ -1,4 +1,3 @@
-import { FaEdge } from "react-icons/fa";
 import { LuAppWindow } from "react-icons/lu";
 import { SiBrave, SiFirefoxbrowser, SiGooglechrome, SiMullvad } from "react-icons/si";
 import { TbBrandFirefox } from "react-icons/tb";
@@ -8,7 +7,7 @@ const ICONS: Record<string, React.ComponentType<{ className?: string; "aria-hidd
   camoufox: TbBrandFirefox,
   firefox: SiFirefoxbrowser,
   chrome: SiGooglechrome,
-  edge: FaEdge,
+  chromium: SiGooglechrome,
   brave: SiBrave,
   custom: LuAppWindow,
 };

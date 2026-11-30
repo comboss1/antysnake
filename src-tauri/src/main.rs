@@ -65,6 +65,7 @@ fn main() {
             if let Some((how, old)) = migrated { commands::note_migration(app.handle(), how, &old); }
             commands::spawn_watchdog(app.handle().clone());
             commands::spawn_resource_monitor(app.handle().clone());
+            commands::cleanup_managed_versions(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -104,6 +105,7 @@ fn main() {
             commands::notifications_dismiss,
             commands::app_info,
             commands::engines_list,
+            commands::engines_provision,
             commands::relays_list,
             commands::rdp_list,
             commands::rdp_create,

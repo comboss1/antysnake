@@ -22,11 +22,11 @@ pub const CHROMIUM: &str = "chromium";
 /// (id, label, family, process name). Custom resolves its process name from customExe.
 pub const ENGINES: [(&str, &str, &str, &str); 7] = [
     ("mullvad", "Mullvad Browser (managed)", FIREFOX, "mullvadbrowser.exe"),
-    ("camoufox", "Camoufox (spoofed)", FIREFOX, "camoufox.exe"),
-    ("chrome", "Google Chrome", CHROMIUM, "chrome.exe"),
-    ("edge", "Microsoft Edge", CHROMIUM, "msedge.exe"),
-    ("brave", "Brave", CHROMIUM, "brave.exe"),
-    ("firefox", "Firefox", FIREFOX, "firefox.exe"),
+    ("camoufox", "Camoufox (managed, spoofed)", FIREFOX, "camoufox.exe"),
+    ("chrome", "Google Chrome (managed)", CHROMIUM, "chrome.exe"),
+    ("chromium", "Chromium (managed)", CHROMIUM, "chrome.exe"),
+    ("brave", "Brave (managed)", CHROMIUM, "brave.exe"),
+    ("firefox", "Firefox (managed)", FIREFOX, "firefox.exe"),
     ("custom", "Custom executable…", FIREFOX, ""),
 ];
 
@@ -48,6 +48,7 @@ pub fn custom_family(custom_exe: &str) -> &'static str {
 
 pub fn family(engine: &str, custom_exe: &str) -> &'static str {
     if engine == "custom" { return custom_family(custom_exe); }
+    if engine == "chromium" { return CHROMIUM; }
     ENGINES.iter().find(|e| e.0 == engine).map(|e| e.2).unwrap_or(FIREFOX)
 }
 
@@ -58,7 +59,6 @@ pub fn short_name(engine: &str, custom_exe: &str) -> String {
         "mullvad" => "mvb".into(),
         "camoufox" => "camoufox".into(),
         "chrome" => "chrome".into(),
-        "edge" => "edge".into(),
         "brave" => "brave".into(),
         "firefox" => "firefox".into(),
         "custom" => Path::new(custom_exe.trim()).file_stem().map(|s| s.to_string_lossy().to_ascii_lowercase()).unwrap_or_default(),
@@ -72,7 +72,6 @@ pub fn window_brand(engine: &str, custom_exe: &str) -> String {
         "mullvad" => "Mullvad Browser".into(),
         "camoufox" => "Camoufox".into(),
         "chrome" => "Google Chrome".into(),
-        "edge" => "Microsoft Edge".into(),
         "brave" => "Brave".into(),
         "firefox" => "Mozilla Firefox".into(),
         "custom" => Path::new(custom_exe.trim()).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
@@ -86,13 +85,20 @@ pub fn composed_title(current: &str, prefix: &str, brand: &str) -> String {
     if let Some(rest) = base.strip_prefix(prefix) {
         base = rest.trim_start_matches([' ', '—', '–', '-']).trim();
     }
-    for sep in [" — ", " – ", " - ", " | "] {
-        if let Some(rest) = base.strip_suffix(&format!("{sep}{brand}")) {
-            base = rest.trim();
-            break;
+    let cleaned = base.replace(['\u{200B}', '\u{FEFF}'], "");
+    base = cleaned.trim();
+    let mut brands = vec![brand, "Google Chrome for Testing", "Google Chrome", "Chromium", "Mozilla Firefox", "Mullvad Browser", "Brave", "Camoufox"];
+    brands.sort_by_key(|b| std::cmp::Reverse(b.len()));
+    for value in brands {
+        if value.is_empty() { continue; }
+        for sep in [" — ", " – ", " - ", " | "] {
+            if let Some(rest) = base.strip_suffix(&format!("{sep}{value}")) {
+                base = rest.trim();
+                break;
+            }
         }
+        if base == value { base = ""; }
     }
-    if base == brand { base = ""; }
     if base.is_empty() { prefix.to_string() } else { format!("{prefix} — {base}") }
 }
 
@@ -106,7 +112,7 @@ pub fn proc_name(engine: &str, custom_exe: &str) -> String {
 pub fn candidates(engine: &str, pf: Option<&Path>, pf86: Option<&Path>, local: Option<&Path>) -> Vec<PathBuf> {
     let rel: &[&str] = match engine {
         "chrome" => &["Google/Chrome/Application/chrome.exe"],
-        "edge" => &["Microsoft/Edge/Application/msedge.exe"],
+        "chromium" => &["Chromium/Application/chrome.exe"],
         "brave" => &["BraveSoftware/Brave-Browser/Application/brave.exe"],
         "firefox" => &["Mozilla Firefox/firefox.exe"],
         "mullvad" => &["Mullvad/MullvadBrowser/Release/mullvadbrowser.exe"],
@@ -124,8 +130,8 @@ pub fn candidates(engine: &str, pf: Option<&Path>, pf86: Option<&Path>, local: O
 #[cfg(not(windows))]
 pub fn candidates(engine: &str, _pf: Option<&Path>, _pf86: Option<&Path>, _local: Option<&Path>) -> Vec<PathBuf> {
     let names: &[&str] = match engine {
-        "chrome" => &["google-chrome", "google-chrome-stable", "chromium"],
-        "edge" => &["microsoft-edge", "microsoft-edge-stable"],
+        "chrome" => &["google-chrome", "google-chrome-stable"],
+        "chromium" => &["chromium", "chromium-browser"],
         "brave" => &["brave-browser", "brave"],
         "firefox" => &["firefox"],
         "mullvad" => &["mullvad-browser", "mullvad-browser-bin"],
@@ -164,11 +170,11 @@ pub fn camoufox_exe() -> Result<PathBuf, String> {
         .ok_or_else(|| "Camoufox not installed".to_string())
 }
 
-fn label(engine: &str) -> &'static str {
+pub fn label(engine: &str) -> &'static str {
     ENGINES.iter().find(|e| e.0 == engine).map(|e| e.1).unwrap_or("browser")
 }
 
-pub fn exe_for(engine: &str, custom_exe: &str) -> Result<PathBuf, String> {
+pub fn system_exe(engine: &str, custom_exe: &str) -> Result<PathBuf, String> {
     match engine {
         "camoufox" => camoufox_exe(),
         "custom" => crate::validate::custom_exe_ok(custom_exe).map(PathBuf::from),
@@ -180,21 +186,27 @@ pub fn exe_for(engine: &str, custom_exe: &str) -> Result<PathBuf, String> {
     }
 }
 
-/// Every engine with its install state; custom is never "available" (it needs a per-profile path).
-/// Mullvad is app-managed: available through a one-time download, path only once provisioned.
+/// System-install fallback (kept for the case where a managed download fails).
+#[allow(dead_code)]
+pub fn exe_for(engine: &str, custom_exe: &str) -> Result<PathBuf, String> { system_exe(engine, custom_exe) }
+
+/// Every engine with its state. Every non-custom engine is app-managed and provisionable;
+/// availability stays true even before the first download, and `path` only exists once provisioned.
 pub fn discover(root: Option<&Path>) -> Vec<EngineInfo> {
     ENGINES.iter().map(|(id, lbl, fam, _)| {
-        let managed = cfg!(windows) && *id == "mullvad";
+        let managed = cfg!(windows) && *id != "custom";
         let path = if managed {
-            root.and_then(crate::managed::installed_exe)
+            root.and_then(|root| crate::managed::installed_exe(root, id))
         } else if *id == "custom" {
             None
         } else {
-            exe_for(id, "").ok()
+            system_exe(id, "").ok()
         };
         EngineInfo {
             id: id.to_string(), label: lbl.to_string(), family: fam.to_string(),
             available: managed || path.is_some(), managed, provisioned: path.is_some(),
+            version: crate::managed::version(id).map(str::to_string),
+            size_bytes: root.filter(|_| managed).map(|root| crate::managed::installed_size(root, id)).unwrap_or(0),
             path: path.map(|p| p.display().to_string()),
         }
     }).collect()
@@ -901,6 +913,8 @@ mod tests {
         assert_eq!(short_name("custom", r"D:\Apps\LibreWolf.exe"), "librewolf");
         assert_eq!(window_brand("chrome", ""), "Google Chrome");
         assert_eq!(composed_title("Inbox - Gmail - Google Chrome", "chrome A", "Google Chrome"), "chrome A — Inbox - Gmail");
+        assert_eq!(composed_title("New tab – Google Chrome for Testing", "chrome A", "Google Chrome"), "chrome A — New tab");
+        assert_eq!(composed_title("Page — Mozilla Firefox", "firefox A", "Mozilla Firefox"), "firefox A — Page");
     }
 
     /// Real launch check: two profiles must end up with distinct per-window AUMIDs.
@@ -983,14 +997,16 @@ mod tests {
     #[test]
     fn engine_table() {
         assert_eq!(family("chrome", ""), CHROMIUM);
-        assert_eq!(family("edge", ""), CHROMIUM);
+        assert_eq!(family("chromium", ""), CHROMIUM);
         assert_eq!(family("mullvad", ""), FIREFOX);
         assert_eq!(family("custom", r"D:\x\Chromium.exe"), CHROMIUM);
         assert_eq!(family("custom", r"D:\x\librewolf.exe"), FIREFOX);
         let labels: Vec<(&str, &str)> = ENGINES.iter().map(|e| (e.0, e.1)).collect();
         assert_eq!(labels, vec![
-            ("mullvad", "Mullvad Browser (managed)"), ("camoufox", "Camoufox (spoofed)"), ("chrome", "Google Chrome"),
-            ("edge", "Microsoft Edge"), ("brave", "Brave"), ("firefox", "Firefox"), ("custom", "Custom executable…"),
+            ("mullvad", "Mullvad Browser (managed)"), ("camoufox", "Camoufox (managed, spoofed)"),
+            ("chrome", "Google Chrome (managed)"), ("chromium", "Chromium (managed)"),
+            ("brave", "Brave (managed)"),
+            ("firefox", "Firefox (managed)"), ("custom", "Custom executable…"),
         ]);
         let found = discover(None);
         assert_eq!(found.len(), 7);
@@ -998,7 +1014,7 @@ mod tests {
         assert!(!custom.available && custom.path.is_none());
         assert!(found.iter().all(|e| e.available == (e.managed || e.path.is_some())));
         assert!(found.iter().find(|e| e.id == "mullvad").unwrap().available);
-        assert_eq!(proc_name("edge", ""), "msedge.exe");
+        assert_eq!(proc_name("chromium", ""), "chrome.exe");
         assert_eq!(proc_name("custom", r"D:\Apps\LibreWolf.exe"), "librewolf.exe");
         assert_eq!(proc_name("custom", ""), "");
         let pf = PathBuf::from(r"C:\PF");

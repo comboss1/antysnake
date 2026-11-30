@@ -1,4 +1,4 @@
-export type Engine = "mullvad" | "camoufox" | "chrome" | "edge" | "brave" | "firefox" | "custom";
+export type Engine = "mullvad" | "camoufox" | "chrome" | "chromium" | "brave" | "firefox" | "custom";
 export type EngineFamily = "firefox" | "chromium";
 export type VpnProvider = "off" | "mullvad" | "generic";
 
@@ -9,6 +9,8 @@ export interface EngineInfo {
   available: boolean;
   managed?: boolean;
   provisioned?: boolean;
+  version?: string;
+  sizeBytes?: number;
   path?: string;
 }
 
@@ -181,11 +183,11 @@ export interface ProfileTemplate {
 
 export const ENGINE_INFO: Record<Engine, { label: string; family: EngineFamily }> = {
   mullvad: { label: "Mullvad Browser (managed)", family: "firefox" },
-  camoufox: { label: "Camoufox (spoofed)", family: "firefox" },
-  chrome: { label: "Google Chrome", family: "chromium" },
-  edge: { label: "Microsoft Edge", family: "chromium" },
-  brave: { label: "Brave", family: "chromium" },
-  firefox: { label: "Firefox", family: "firefox" },
+  camoufox: { label: "Camoufox (managed, spoofed)", family: "firefox" },
+  chrome: { label: "Google Chrome (managed)", family: "chromium" },
+  chromium: { label: "Chromium (managed)", family: "chromium" },
+  brave: { label: "Brave (managed)", family: "chromium" },
+  firefox: { label: "Firefox (managed)", family: "firefox" },
   custom: { label: "Custom executable…", family: "firefox" },
 };
 

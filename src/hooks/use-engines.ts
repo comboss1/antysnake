@@ -27,6 +27,8 @@ export interface EngineOption {
   available: boolean;
   managed: boolean;
   provisioned: boolean;
+  version?: string;
+  sizeBytes: number;
   path?: string;
 }
 
@@ -50,6 +52,8 @@ export function useEngines(): EngineOption[] {
       available: id === "custom" ? true : list ? (info?.available ?? false) : true,
       managed: info?.managed ?? id === "mullvad",
       provisioned: info?.provisioned ?? false,
+      version: info?.version,
+      sizeBytes: info?.sizeBytes ?? 0,
       path: info?.path,
     };
   });

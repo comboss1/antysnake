@@ -5,9 +5,9 @@
 - Publish flow: re-add remote, tag, let the release workflow build; then disconnect again.
 
 ## Engines
-- **Linux managed Mullvad archive** — launch currently always provisions the Windows archive; add the Linux tarball (and macOS .dmg) with their signed checksums, or fall back to the system build with a warning on non-Windows until then.
-
-- Managed builds for every engine, not just Mullvad: pinned Chromium/Chrome for Testing/Edge/Brave/Camoufox archives, SHA-256 pinning, safe extraction, version cache, concurrency guard, rollback/update channel. Drop system discovery once each engine is managed; keep "custom exe" as the escape hatch.
+- **Linux/macOS managed archives** — recipes are Windows-only. Add Linux/macOS variants (Chrome for Testing linux64/mac, Firefox tar.xz/dmg, Brave and Camoufox linux/mac zips), tar/tar.xz traversal-safe extraction and per-platform exe paths. Until then non-Windows launches fall back to system builds.
+- **Unverified managed engines**: Chromium r1758218 provisioning was not run on this machine; Camoufox extraction succeeded but its window was not launched (disk/time). Brave, Chrome and Firefox were provisioned and launched for real.
+- **Microsoft Edge removed** from the app; stored profiles migrate to Chrome on load and are persisted. `msedge.exe` remains only in custom-executable family detection.
 - Size/update policy for managed engines (keep-last-N versions, background update, explicit pin per profile optional).
 - Codecs/DRM check per managed Chromium build (Widevine/H.264) before making it default.
 - Full Chromium launch-parity so it isn't a vanilla fingerprint: per-profile `--user-agent`, `--window-size`, `--lang`, device scale factor matched to the spoofed screen, `--disable-blink-features=AutomationControlled`, no `--enable-automation`, WebRTC off, persistent profile per identity.

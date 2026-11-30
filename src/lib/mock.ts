@@ -63,13 +63,13 @@ let settings: Settings = {
   watchdog_expected_city: "New York", watchdog_pin: "us-nyc-wg-003",
 };
 const engines: EngineInfo[] = [
-  { id: "mullvad", label: "Mullvad Browser (managed)", family: "firefox", available: true, managed: true, provisioned: true, path: "C:/Users/skatr/AppData/Roaming/com.antysnake.app/engines/mullvad/16.0.3/mullvadbrowser.exe" },
-  { id: "camoufox", label: "Camoufox (spoofed)", family: "firefox", available: true },
-  { id: "chrome", label: "Google Chrome", family: "chromium", available: true, path: "C:/Program Files/Google/Chrome/Application/chrome.exe" },
-  { id: "edge", label: "Microsoft Edge", family: "chromium", available: true },
-  { id: "brave", label: "Brave", family: "chromium", available: false },
-  { id: "firefox", label: "Firefox", family: "firefox", available: false },
-  { id: "custom", label: "Custom executable…", family: "firefox", available: true },
+  { id: "mullvad", label: "Mullvad Browser (managed)", family: "firefox", available: true, managed: true, provisioned: true, version: "16.0.3", sizeBytes: 283_000_000, path: "C:/Users/skatr/AppData/Roaming/com.antysnake.app/engines/mullvad/16.0.3/mullvadbrowser.exe" },
+  { id: "camoufox", label: "Camoufox (managed, spoofed)", family: "firefox", available: true, managed: true, provisioned: false, version: "159.0-beta.43", sizeBytes: 0 },
+  { id: "chrome", label: "Google Chrome (managed)", family: "chromium", available: true, managed: true, provisioned: true, version: "158.0.8127.88", sizeBytes: 531_000_000 },
+  { id: "chromium", label: "Chromium (managed)", family: "chromium", available: true, managed: true, provisioned: false, version: "r1758218", sizeBytes: 0 },
+  { id: "brave", label: "Brave (managed)", family: "chromium", available: true, managed: true, provisioned: false, version: "1.100.59", sizeBytes: 0 },
+  { id: "firefox", label: "Firefox (managed)", family: "firefox", available: true, managed: true, provisioned: false, version: "161.0", sizeBytes: 0 },
+  { id: "custom", label: "Custom executable…", family: "firefox", available: true, managed: false, provisioned: false, sizeBytes: 0 },
 ];
 let rdp: RdpServer[] = [
   { id: "r1", name: "NY workstation", host: "203.0.113.24", port: 3389, username: "Administrator", tags: "crypto,us", notes: "Windows Server 2022 · residential ISP", hasPassword: true, lastOpen: "28.11 17:40" },
@@ -155,6 +155,11 @@ export const mock = {
       case "clear_everything": profiles = []; proxies = []; folders = []; trash = []; templates = []; notifications = []; return { ok: true } as R;
       case "watchdog_state": return { provider: settings.vpn_provider, ip: "23.162.8.125", city: "New York, NY", healthy: true, stale: false, mismatch: false, expected: settings.watchdog_expected_city, autoRepin: settings.watchdog_auto_repin_relay, autoRepinProxy: settings.watchdog_auto_repin_proxy, check: settings.watchdog_check, lastRepin: "28.11 18:57" } as R;
       case "engines_list": return JSON.parse(JSON.stringify(engines)) as R;
+      case "engines_provision": {
+        const engine = engines.find((item) => item.id === a.engine);
+        if (engine) { engine.provisioned = true; engine.sizeBytes = engine.sizeBytes || 420_000_000; }
+        return JSON.parse(JSON.stringify(engine)) as R;
+      }
       case "relays_list": return JSON.parse(JSON.stringify(relays)) as R;
       case "profiles_import": {
         const file = String(a.file ?? "");

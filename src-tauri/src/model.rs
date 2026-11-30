@@ -255,6 +255,8 @@ pub struct EngineInfo {
     pub managed: bool,
     /// Managed engine whose pinned build is already on disk.
     pub provisioned: bool,
+    pub version: Option<String>,
+    pub size_bytes: u64,
     #[serde(skip_serializing_if = "Option::is_none")] pub path: Option<String>,
 }
 

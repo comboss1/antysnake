@@ -930,7 +930,7 @@ export function ResourceFields({
         restored once it drops back under. Profiles are never stopped by a cap.{" "}
         {chromium
           ? "Network throttling applies to this Chromium-based engine."
-          : "Network throttling is Chromium-only (Chrome, Edge, Brave); Firefox-family engines ignore it."}
+          : "Network throttling is Chromium-only (Chrome, Chromium, Brave); Firefox-family engines ignore it."}
       </p>
     </div>
   );

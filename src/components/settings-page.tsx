@@ -4,6 +4,7 @@ import {
   LuCpu,
   LuDatabase,
   LuGauge,
+  LuHardDriveDownload,
   LuImport,
   LuInfo,
   LuLayoutTemplate,
@@ -24,6 +25,7 @@ import {
 } from "react-icons/lu";
 import { SiMullvad } from "react-icons/si";
 import { ImportPanel } from "@/components/settings/import-panel";
+import { ManagedEngines } from "@/components/settings/managed-engines";
 import { RelayPicker } from "@/components/settings/relay-picker";
 import { UpdateRow } from "@/components/settings/update-row";
 import {
@@ -109,6 +111,7 @@ const SECTIONS = [
   { id: "appearance", title: "Appearance", icon: <LuPalette />, search: "theme dark light appearance" },
   { id: "launching", title: "Launching", icon: <LuPlay />, search: "launch one profile at a time concurrent" },
   { id: "resources", title: "Resources", icon: <LuGauge />, search: "resources ram memory cpu network bandwidth limit cap throttle" },
+  { id: "engines", title: "Engines", icon: <LuHardDriveDownload />, search: "engines browser download repair managed version" },
   { id: "security", title: "Security", icon: <LuLock />, search: "security encrypt encryption password disk dpapi at rest" },
   { id: "watchdog", title: "VPN watchdog", icon: <LuMapPin />, search: "watchdog vpn exit repin relay mullvad generic provider" },
   { id: "import", title: "Import", icon: <LuImport />, search: "import dolphin octo csv json migrate" },
@@ -373,12 +376,21 @@ export function SettingsPage({
                 stops={NET_STOPS}
                 saved={settings?.net_kbps ?? 0}
                 onCommit={(v) => void set("net_kbps", v)}
-                description="Download speed per profile. Chromium-only (Chrome, Edge, Brave): Firefox-family engines cannot be throttled and ignore it."
+                description="Download speed per profile. Chromium-only (Chrome, Chromium, Brave): Firefox-family engines cannot be throttled and ignore it."
               />
             </SettingsCard>
             <p className="px-1 text-xs text-pretty text-muted-foreground">
               0 turns a limit off. Caps never stop a profile: over a RAM or CPU cap, its browser priority is lowered
               (throttled), and restored to normal once usage is back under the cap.
+            </p>
+          </SettingsSection>
+
+          <SettingsSection {...sectionProps("engines")}>
+            <SettingsCard>
+              <ManagedEngines />
+            </SettingsCard>
+            <p className="px-1 text-xs text-pretty text-muted-foreground">
+              Builds are app-owned, pinned and SHA-256 verified under the app data folder. Downloads happen on first launch; Repair re-runs the verified install.
             </p>
           </SettingsSection>
 

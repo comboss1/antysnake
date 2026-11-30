@@ -1,6 +1,6 @@
 import { ENGINE_INFO } from "../types";
 
-export type Engine = "mullvad" | "camoufox" | "chrome" | "edge" | "brave" | "firefox" | "custom";
+export type Engine = "mullvad" | "camoufox" | "chrome" | "chromium" | "brave" | "firefox" | "custom";
 export type EngineFamily = "firefox" | "chromium";
 export type VpnProvider = "mullvad" | "generic";
 
@@ -11,6 +11,8 @@ export interface EngineInfo {
   available: boolean;
   managed?: boolean;
   provisioned?: boolean;
+  version?: string;
+  sizeBytes?: number;
   path?: string;
 }
 

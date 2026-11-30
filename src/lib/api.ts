@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type {
-  ArchiveItem, EngineInfo, ImportSummary, Relay, RdpServer, CookieBackup, Folder, HistoryEvent, LibKind, LibraryItem, NotificationItem,
+  ArchiveItem, Engine, EngineInfo, ImportSummary, Relay, RdpServer, CookieBackup, Folder, HistoryEvent, LibKind, LibraryItem, NotificationItem,
   Profile, ProfileTemplate, Proxy, Settings, Status, Template, TrashItem, Watchdog,
 } from "../types";
 import { mock } from "./mock";
@@ -92,6 +92,7 @@ export const api = {
   applyTemplate: (id: string, templateId: string) => call<Profile>("profiles_apply_template", { id, templateId }),
 
   engines: () => call<EngineInfo[]>("engines_list"),
+  provisionEngine: (engine: Engine) => call<EngineInfo>("engines_provision", { engine }),
 
   rdp: () => call<RdpServer[]>("rdp_list"),
   createRdp: (data: Partial<RdpServer> & { password?: string }) => call<RdpServer>("rdp_create", { data }),

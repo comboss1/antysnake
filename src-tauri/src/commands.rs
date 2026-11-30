@@ -75,7 +75,18 @@ fn fresh_watchdog(settings: &Settings) -> Wdog {
 /// Best effort, for read-only lookups (empty when the store cannot be read). Anything that
 /// writes the store back must use `load_profiles`, so an undecryptable store is never replaced.
 fn profiles(state: &AppState) -> Vec<Profile> { load_profiles(state).unwrap_or_default() }
-fn load_profiles(state: &AppState) -> Result<Vec<Profile>, String> { vault::load(&state.dirs.profiles(), false) }
+fn load_profiles(state: &AppState) -> Result<Vec<Profile>, String> {
+    let mut list: Vec<Profile> = vault::load(&state.dirs.profiles(), false)?;
+    let mut changed = false;
+    for profile in &mut list {
+        if profile.engine == "edge" { profile.engine = "chrome".into(); changed = true; }
+    }
+    if changed {
+        let encrypt = state.settings.lock().unwrap().encrypt_profiles;
+        let _ = vault::save(&state.dirs.profiles(), &list, encrypt);
+    }
+    Ok(list)
+}
 fn save_profiles(state: &AppState, list: &[Profile]) -> Result<(), String> {
     let encrypt = state.settings.lock().unwrap().encrypt_profiles;
     vault::save(&state.dirs.profiles(), &list, encrypt)
@@ -267,6 +278,7 @@ fn apply_patch(p: &mut Profile, data: &Value) -> Result<(), String> {
     }
     let engine_touched = data.get("engine").is_some() || data.get("customExe").is_some();
     if let Some(v) = data.get("engine").and_then(|v| v.as_str()) {
+        let v = if v == "edge" { "chrome" } else { v };
         if !engine_ok(v) { return Err("unknown engine".into()); }
         p.engine = v.into();
     }
@@ -614,21 +626,33 @@ fn spawn_throttle(app: &AppHandle, prof: &Profile, kbps: i64, epoch: u64) {
     });
 }
 
-/// Direct launch by engine family. Gecko: user.js (+ bookmark import); Chromium: proxy switch and
-/// optional DevTools port for throttling. Mullvad always uses the app-owned, provisioned build.
+/// Direct launch by engine family. Every non-custom engine uses its app-owned build (provisioned
+/// on first use), falling back to a system install only if provisioning fails. Gecko gets user.js
+/// and bookmarks; Chromium gets the proxy switch and optional DevTools throttling.
 /// Returns (history detail, throttle kbps to apply, launched root).
 fn launch(app: &AppHandle, state: &AppState, prof: &Profile) -> Result<(String, Option<i64>, engines::Launched), String> {
     let id = &prof.id;
     let family = engines::family(&prof.engine, &prof.custom_exe);
-    let exe = if prof.engine == "mullvad" {
-        if crate::managed::installed_exe(&state.dirs.root).is_none() {
-            notify(app, "info", "Downloading Mullvad Browser", &format!("One-time {} MB app-owned download, verified by SHA-256", crate::managed::ARCHIVE_BYTES / 1024 / 1024));
-        }
-        crate::managed::provision(&state.dirs.root, |got, total| {
-            let _ = app.emit("engine-provision", serde_json::json!({"engine": "mullvad", "version": crate::managed::VERSION, "downloaded": got, "total": total}));
-        })?
+    let (exe, fallback) = if prof.engine == "custom" {
+        (engines::system_exe(&prof.engine, &prof.custom_exe)?, None)
     } else {
-        engines::exe_for(&prof.engine, &prof.custom_exe)?
+        let recipe = crate::managed::recipe(&prof.engine).ok_or("unknown engine")?;
+        if crate::managed::installed_exe(&state.dirs.root, &prof.engine).is_none() {
+            notify(app, "info", &format!("Downloading {}", engines::label(&prof.engine)), &format!("One-time {} MB app-owned download, verified by SHA-256", recipe.bytes / 1024 / 1024));
+        }
+        match crate::managed::provision(&state.dirs.root, &prof.engine, |got, total| {
+            let _ = app.emit("engine-provision", serde_json::json!({"engine": prof.engine, "version": recipe.version, "downloaded": got, "total": total}));
+        }) {
+            Ok(exe) => (exe, None),
+            Err(error) => match engines::system_exe(&prof.engine, &prof.custom_exe) {
+                Ok(system) => {
+                    let note = format!("managed {} {} unavailable ({error}); fell back to the system install", engines::label(&prof.engine), recipe.version);
+                    notify(app, "warn", &format!("Using system {}", engines::label(&prof.engine)), &note);
+                    (system, Some(note))
+                }
+                Err(_) => return Err(format!("{} {} download failed: {error}", engines::label(&prof.engine), recipe.version)),
+            },
+        }
     };
     let data_dir = state.dirs.profiledata().join(id);
     fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
@@ -664,6 +688,7 @@ fn launch(app: &AppHandle, state: &AppState, prof: &Profile) -> Result<(String, 
     let log_path = state.dirs.logs().join(format!("{id}.log"));
     let args = engines::launch_args(family, &data_dir, &urls, &extra);
     let launched = engines::spawn_browser_taskbar(&exe, &args, &data_dir, id, &log_path)?;
+    if let Some(note) = fallback { notes.push(note); }
     library::commit_marker(&data_dir, bm_hash);
     if family != engines::CHROMIUM && kbps > 0 {
         if let Ok(mut f) = fs::OpenOptions::new().append(true).open(&log_path) {
@@ -673,7 +698,8 @@ fn launch(app: &AppHandle, state: &AppState, prof: &Profile) -> Result<(String, 
     Ok((
         format!(
             "{} engine ({family}){}; libraries ({mw}): {} homepage(s), {} bookmark(s){}",
-            prof.engine, if prof.engine == "mullvad" { format!(" {}", crate::managed::VERSION) } else { String::new() },
+            prof.engine,
+            crate::managed::version(&prof.engine).map(|v| format!(" {v}")).unwrap_or_default(),
             homepages.len(), bookmarks.len(),
             if notes.is_empty() { String::new() } else { format!("; {}", notes.join(", ")) }
         ),
@@ -2033,6 +2059,51 @@ pub fn clear_everything(app: AppHandle, state: State<'_, AppState>) -> Result<Va
 #[tauri::command(async)]
 pub fn engines_list(state: State<'_, AppState>) -> Vec<EngineInfo> { engines::discover(Some(&state.dirs.root)) }
 
+#[tauri::command(async)]
+pub fn engines_provision(app: AppHandle, state: State<'_, AppState>, engine: String) -> Result<EngineInfo, String> {
+    let recipe = crate::managed::recipe(&engine).ok_or("unknown managed engine")?;
+    let _g = state.g();
+    if crate::managed::installed_exe(&state.dirs.root, &engine).is_none() {
+        notify(&app, "info", &format!("Downloading {}", engines::label(&engine)), &format!("One-time {} MB app-owned download, verified by SHA-256", recipe.bytes / 1024 / 1024));
+    }
+    let result = crate::managed::provision(&state.dirs.root, &engine, |got, total| {
+        let _ = app.emit("engine-provision", serde_json::json!({"engine": engine, "version": recipe.version, "downloaded": got, "total": total}));
+    });
+    match result {
+        Ok(exe) => {
+            hist(&state, "engine-download", None, &format!("{} {} ready at {}", engines::label(&engine), recipe.version, exe.display()));
+            engines::discover(Some(&state.dirs.root)).into_iter().find(|e| e.id == engine).ok_or("engine missing".into())
+        }
+        Err(e) => {
+            hist(&state, "engine-download", None, &format!("{} {} failed: {e}", engines::label(&engine), recipe.version));
+            notify(&app, "error", &format!("{} download failed", engines::label(&engine)), &e);
+            Err(e)
+        }
+    }
+}
+
+/// Startup-only sweep of superseded managed builds and crash leftovers.
+pub fn cleanup_managed_versions(app: AppHandle) {
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(3));
+        let state = app.state::<AppState>();
+        let mut running: HashSet<String> = HashSet::new();
+        for p in profiles(&state) {
+            if engine_of(&p).is_some() && !engines::pids_for(&state.dirs.profiledata().join(&p.id), &proc_name(&p)).is_empty() {
+                running.insert(engine_of(&p).unwrap().to_string());
+            }
+        }
+        let removed = crate::managed::cleanup(&state.dirs.root, &running);
+        if !removed.is_empty() {
+            hist(&state, "engine-cleanup", None, &format!("removed {} old managed build(s)", removed.len()));
+        }
+    });
+}
+
+fn engine_of(p: &Profile) -> Option<&str> {
+    crate::managed::recipe(&p.engine).map(|_| p.engine.as_str())
+}
+
 /// Mullvad relays (host, city, country), cached for 10 minutes.
 #[tauri::command(async)]
 pub fn relays_list(state: State<'_, AppState>) -> Result<Vec<Relay>, String> {
@@ -2219,6 +2290,23 @@ mod tests {
             zw.write_all(body).unwrap();
         }
         zw.finish().unwrap();
+    }
+
+    #[test]
+    fn edge_profiles_migrate_to_chrome_and_persist() {
+        let st = tmp_state();
+        let mut p = default_profile();
+        p.id = "deadbeef".into();
+        p.engine = "edge".into();
+        write_json(&st.dirs.profiles(), &[&p]).unwrap();
+        let loaded = load_profiles(&st).unwrap();
+        assert_eq!(loaded[0].engine, "chrome");
+        let raw = fs::read_to_string(st.dirs.profiles()).unwrap();
+        assert!(raw.contains("\"chrome\"") && !raw.contains("\"edge\""));
+        let mut changed = default_profile();
+        apply_patch(&mut changed, &serde_json::json!({"engine": "edge"})).unwrap();
+        assert_eq!(changed.engine, "chrome");
+        fs::remove_dir_all(&st.dirs.root).unwrap();
     }
 
     #[test]
@@ -2586,8 +2674,8 @@ mod tests {
         assert!(clean_template_fields(&raw).is_err());
         raw.insert("engine".into(), "custom".into());
         assert!(clean_template_fields(&raw).unwrap_err().contains("customExe"));
-        raw.insert("engine".into(), "edge".into());
-        assert_eq!(clean_template_fields(&raw).unwrap()["engine"], "edge");
+        raw.insert("engine".into(), "chromium".into());
+        assert_eq!(clean_template_fields(&raw).unwrap()["engine"], "chromium");
     }
 
     #[test]
