@@ -7,6 +7,10 @@ use serde_json::json;
 pub fn user_js(profile: &Profile, proxy: Option<&Proxy>) -> String {
     let mut lines: Vec<String> = Vec::new();
     lines.push(format!("user_pref(\"browser.privatebrowsing.autostart\", {});", json!(profile.persist_cookies)));
+    // WebAuthn: keep passkey creation usable without a hardware key (soft platform authenticator).
+    lines.push("user_pref(\"security.webauth.webauthn\", true);".into());
+    lines.push("user_pref(\"security.webauth.webauthn_enable_softtoken\", true);".into());
+    lines.push("user_pref(\"security.webauth.webauthn_enable_usbtoken\", true);".into());
     if let Some(p) = proxy {
         if !p.host.trim().is_empty() && p.port > 0 {
             let host = p.host.trim();
@@ -120,4 +124,22 @@ fn fingerprint_prefs(profile: &Profile) -> Vec<String> {
         }
     }
     lines
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn webauthn_prefs_ship_by_default() {
+        let p: Profile = serde_json::from_value(serde_json::json!({"id": "ab12cd34", "name": "p"})).unwrap();
+        let js = user_js(&p, None);
+        for pref in [
+            "security.webauth.webauthn",
+            "security.webauth.webauthn_enable_softtoken",
+            "security.webauth.webauthn_enable_usbtoken",
+        ] {
+            assert!(js.contains(&format!("user_pref(\"{pref}\", true);")), "missing {pref}");
+        }
+    }
 }

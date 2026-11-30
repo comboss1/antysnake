@@ -3,6 +3,7 @@
 use crate::engines::CREATE_NO_WINDOW;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
+#[cfg(windows)]
 use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::Command;
@@ -45,6 +46,7 @@ pub fn parse_snapshot(text: &str, n: usize) -> Vec<Vec<ProcSample>> {
 /// Process trees for several profiles in one windowless PowerShell run. Roots are processes named
 /// `names[i]` whose command line contains `dirs[i]`; descendants are added via ParentProcessId.
 /// Static script; values via env ('|' cannot occur in Windows paths or file names).
+#[cfg(windows)]
 pub fn snapshot(targets: &[(String, String)]) -> Vec<Vec<ProcSample>> {
     if targets.is_empty() { return Vec::new(); }
     let ps = r#"$ErrorActionPreference='SilentlyContinue'
@@ -75,6 +77,51 @@ for ($i = 0; $i -lt $dirs.Count; $i++) {
         Ok(o) => parse_snapshot(&String::from_utf8_lossy(&o.stdout), targets.len()),
         Err(_) => vec![Vec::new(); targets.len()],
     }
+}
+
+/// Unix: build the same trees from /proc (RSS pages and utime+stime at 100 Hz).
+#[cfg(not(windows))]
+pub fn snapshot(targets: &[(String, String)]) -> Vec<Vec<ProcSample>> {
+    use std::fs;
+    let mut out = vec![Vec::new(); targets.len()];
+    if targets.is_empty() { return out; }
+    let mut ppid: HashMap<u32, u32> = HashMap::new();
+    let mut stat: HashMap<u32, ProcSample> = HashMap::new();
+    let mut cmd: HashMap<u32, String> = HashMap::new();
+    let entries = match fs::read_dir("/proc") { Ok(e) => e, Err(_) => return out };
+    for entry in entries.flatten() {
+        let pid = match entry.file_name().to_string_lossy().parse::<u32>() { Ok(p) => p, Err(_) => continue };
+        let dir = entry.path();
+        let raw = match fs::read(dir.join("cmdline")) { Ok(b) if !b.is_empty() => b, _ => continue };
+        let text = String::from_utf8_lossy(&raw).replace('\0', " ");
+        let statm = fs::read_to_string(dir.join("statm")).ok().and_then(|s| s.split_whitespace().nth(1).and_then(|v| v.parse::<u64>().ok())).unwrap_or(0);
+        let stats = match fs::read_to_string(dir.join("stat")) { Ok(s) => s, Err(_) => continue };
+        let close = match stats.rfind(')') { Some(i) => i, None => continue };
+        let f: Vec<&str> = stats[close + 1..].split_whitespace().collect();
+        if f.len() < 13 { continue; }
+        let ticks = f[11].parse::<f64>().unwrap_or(0.0) + f[12].parse::<f64>().unwrap_or(0.0);
+        ppid.insert(pid, f[1].parse::<u32>().unwrap_or(0));
+        stat.insert(pid, ProcSample { pid, ws_bytes: statm * 4096, cpu_s: ticks / 100.0 });
+        cmd.insert(pid, text);
+    }
+    let mut kids: HashMap<u32, Vec<u32>> = HashMap::new();
+    for (pid, parent) in &ppid { kids.entry(*parent).or_default().push(*pid); }
+    for (idx, (name, dir)) in targets.iter().enumerate() {
+        let want = name.trim_end_matches(".exe").to_ascii_lowercase();
+        let mut queue: Vec<u32> = cmd.iter().filter_map(|(pid, line)| {
+            if !line.contains(dir.as_str()) { return None; }
+            let first = line.split_whitespace().next().unwrap_or("");
+            let base = Path::new(first).file_name().map(|s| s.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+            (base.contains(&want)).then_some(*pid)
+        }).collect();
+        let mut seen: HashSet<u32> = HashSet::new();
+        while let Some(pid) = queue.pop() {
+            if !seen.insert(pid) { continue; }
+            if let Some(s) = stat.get(&pid) { out[idx].push(s.clone()); }
+            if let Some(children) = kids.get(&pid) { queue.extend(children.iter().copied()); }
+        }
+    }
+    out
 }
 
 /// Per-profile monitor state: last CPU sample, pids currently lowered to BelowNormal, and which
@@ -128,6 +175,7 @@ pub fn step(t: &mut Track, v: &Verdict, pids: &[u32]) -> Step {
 
 /// Set BelowNormal on `lower` and Normal on `restore` in one windowless PowerShell run.
 /// Static script; pid lists via env (comma separated). Best effort: exited pids are skipped.
+#[cfg(windows)]
 pub fn set_priority(lower: &[u32], restore: &[u32]) {
     if lower.is_empty() && restore.is_empty() { return; }
     let ps = r#"$ErrorActionPreference='SilentlyContinue'
@@ -143,6 +191,17 @@ foreach ($pair in @(@($env:AS_LOWER, 'BelowNormal'), @($env:AS_NORMAL, 'Normal')
         .env("AS_NORMAL", join(restore))
         .creation_flags(CREATE_NO_WINDOW)
         .output();
+}
+
+/// Unix: renice down = +10, restore = 0 (own children, best effort).
+#[cfg(not(windows))]
+pub fn set_priority(lower: &[u32], restore: &[u32]) {
+    for pid in lower {
+        let _ = Command::new("renice").args(["-n", "10", "-p", &pid.to_string()]).output();
+    }
+    for pid in restore {
+        let _ = Command::new("renice").args(["-n", "0", "-p", &pid.to_string()]).output();
+    }
 }
 
 pub fn cores() -> usize { std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1) }

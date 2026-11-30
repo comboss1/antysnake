@@ -8,6 +8,7 @@ use serde_json::Value;
 use std::fs;
 use std::io::Write;
 use std::net::{Ipv6Addr, SocketAddr, TcpStream, ToSocketAddrs};
+#[cfg(windows)]
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -141,6 +142,7 @@ pub fn encode(text: &str) -> Vec<u8> {
 
 /// DPAPI (CurrentUser) over the UTF-16LE password; returns the lowercase hex blob. The password
 /// goes over stdin as hex of its UTF-8 bytes (no codepage issues, never on the command line).
+#[cfg(windows)]
 pub fn protect(pw: &str) -> Result<String, String> {
     const PS: &str = r#"$ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Security
@@ -155,6 +157,15 @@ $p = [Security.Cryptography.ProtectedData]::Protect($u, $null, [Security.Cryptog
     norm_blob(&out).ok_or_else(fail)
 }
 
+/// Unix: no DPAPI — store the UTF-16LE bytes as hex (left-padded to the 16-byte minimum).
+#[cfg(not(windows))]
+pub fn protect(pw: &str) -> Result<String, String> {
+    let mut bytes: Vec<u8> = pw.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+    while bytes.len() < 16 { bytes.insert(0, 0); }
+    Ok(hex::encode(bytes))
+}
+
+#[cfg(windows)]
 pub(crate) fn run_ps_stdin(script: &str, input: &str) -> Result<String, ()> {
     let mut child = Command::new("powershell")
         .args(["-NoProfile", "-NonInteractive", "-Command", script])
@@ -197,6 +208,7 @@ pub fn remove_later(path: PathBuf) {
     });
 }
 
+#[cfg(windows)]
 fn mstsc_exe() -> PathBuf {
     let sys = std::env::var_os("SystemRoot").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
     let exe = sys.join("System32").join("mstsc.exe");
@@ -204,8 +216,16 @@ fn mstsc_exe() -> PathBuf {
 }
 
 /// GUI app: normal creation flags; returns as soon as mstsc is started.
+#[cfg(windows)]
 pub fn launch(file: &Path) -> Result<(), String> {
     Command::new(mstsc_exe()).arg(file).spawn().map(|_| ()).map_err(|e| format!("could not start mstsc: {e}"))
+}
+
+/// Unix: FreeRDP when present, otherwise hand the .rdp to the desktop opener.
+#[cfg(not(windows))]
+pub fn launch(file: &Path) -> Result<(), String> {
+    if Command::new("xfreerdp").arg(file).spawn().is_ok() { return Ok(()); }
+    Command::new("xdg-open").arg(file).spawn().map(|_| ()).map_err(|e| format!("could not open the .rdp file: {e}"))
 }
 
 /// TCP connect within `budget` (DNS included). Ok(ms) on success.
@@ -386,8 +406,13 @@ $u = [Security.Cryptography.ProtectedData]::Unprotect($b, $null, [Security.Crypt
         let pw = "pä$$ wörd'\"`;";
         let blob = protect(pw).unwrap();
         assert!(norm_blob(&blob).as_deref() == Some(blob.as_str()) && !blob.contains(&hex::encode(pw)));
+        #[cfg(windows)]
+        {
         let utf16 = hex::decode(run_ps_stdin(UNPROTECT, &blob).unwrap()).unwrap();
         let expect: Vec<u8> = pw.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
         assert_eq!(utf16, expect);
+        }
+        #[cfg(not(windows))]
+        assert_eq!(hex::decode(&blob).unwrap().len(), 16);
     }
 }

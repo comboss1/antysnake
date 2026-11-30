@@ -96,15 +96,14 @@ The zip needs no installer — unpack, keep the folder, run the exe.
 
 <br />
 
-Requires Node 22+, Rust stable and the WebView2 runtime.
+Requires Node 22+ and Rust stable.
 
 ```bash
 npm ci
 npm run exe
 ```
 
-Output lands in `src-tauri/target/release/` (binary) and `bundle/nsis/` (installer).
-`npm run app` starts the dev shell on the Vite server.
+Windows additionally needs the WebView2 runtime. On Linux use the Makefile (`make deps`, `make release`); the bundle lands in `src-tauri/target/release/bundle/` (`deb`/`AppImage`). `npm run app` starts the dev shell on the Vite server.
 
 </details>
 

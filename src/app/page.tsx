@@ -119,7 +119,8 @@ export default function Page() {
   }, [data]);
 
   const update = useCallback(async (p: Profile, patch: Partial<Profile>) => {
-    await api.updateProfile(p.id, patch);
+    const next = await api.updateProfile(p.id, patch);
+    setInfo((prev) => (prev && prev.id === p.id ? { ...prev, ...next } : prev));
     await data.refreshProfiles();
   }, [data]);
 

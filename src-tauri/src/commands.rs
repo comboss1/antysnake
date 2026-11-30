@@ -598,7 +598,7 @@ fn launch(state: &AppState, prof: &Profile) -> Result<(String, Option<i64>), Str
     let urls = library::startup_urls(&prof.homepage, &homepages);
     let log_path = state.dirs.logs().join(format!("{id}.log"));
     let args = engines::launch_args(family, &data_dir, &urls, &extra);
-    let child = engines::spawn_browser(&exe, &args, &log_path)?;
+    let child = engines::spawn_browser_taskbar(&exe, &args, &data_dir, id, &log_path)?;
     state.children.lock().unwrap().insert(id.clone(), child);
     library::commit_marker(&data_dir, bm_hash);
     if family != engines::CHROMIUM && kbps > 0 {
@@ -2167,8 +2167,11 @@ mod tests {
         prof.id = "abcd1234".into();
         prof.engine = "custom".into(); // stop the tracked child without scanning for a browser executable
         write_json(&st.dirs.profiles(), &[&prof]).unwrap();
+        #[cfg(windows)]
         let mut child = std::process::Command::new("powershell")
             .args(["-NoProfile", "-Command", "Start-Sleep -Seconds 30"]).spawn().unwrap();
+        #[cfg(not(windows))]
+        let mut child = std::process::Command::new("sleep").arg("30").spawn().unwrap();
         assert!(child.try_wait().unwrap().is_none());
         st.children.lock().unwrap().insert(prof.id.clone(), child);
         st.starting.lock().unwrap().insert(prof.id.clone(), Instant::now());

@@ -339,14 +339,13 @@ export function ProfileInfoDialog({
       saved={savedFlash.saved}
       error={saveError}
       canSave={(merged.name ?? "").trim().length > 0}
-      disabled={editLocked}
       onSave={() => void save()}
       onDiscard={() => setDraft({})}
     />
   );
   const lockedNote = editLocked && (
     <p className="mb-3 rounded-lg bg-warning/10 px-3 py-2 text-xs text-warning-text">
-      Stop the profile to change these settings.
+      Profile is running — fingerprint and resource fields unlock when it stops; other edits save now and apply on the next launch.
     </p>
   );
 
