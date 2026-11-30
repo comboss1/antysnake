@@ -7,10 +7,12 @@ use serde_json::json;
 pub fn user_js(profile: &Profile, proxy: Option<&Proxy>) -> String {
     let mut lines: Vec<String> = Vec::new();
     lines.push(format!("user_pref(\"browser.privatebrowsing.autostart\", {});", json!(profile.persist_cookies)));
-    // WebAuthn: keep passkey creation usable without a hardware key (soft platform authenticator).
+    // WebAuthn: the stock Mullvad/Tor defaults disable the API. Enable it and leave the soft token
+    // off (ESR 153 reports UVPAA false when it is on); Windows Hello is the platform authenticator.
     lines.push("user_pref(\"security.webauth.webauthn\", true);".into());
-    lines.push("user_pref(\"security.webauth.webauthn_enable_softtoken\", true);".into());
+    lines.push("user_pref(\"security.webauth.webauthn_enable_softtoken\", false);".into());
     lines.push("user_pref(\"security.webauth.webauthn_enable_usbtoken\", true);".into());
+    lines.push("user_pref(\"taskbar.grouping.useprofile\", true);".into());
     if let Some(p) = proxy {
         if !p.host.trim().is_empty() && p.port > 0 {
             let host = p.host.trim();
@@ -136,10 +138,12 @@ mod tests {
         let js = user_js(&p, None);
         for pref in [
             "security.webauth.webauthn",
-            "security.webauth.webauthn_enable_softtoken",
             "security.webauth.webauthn_enable_usbtoken",
+            "taskbar.grouping.useprofile",
         ] {
             assert!(js.contains(&format!("user_pref(\"{pref}\", true);")), "missing {pref}");
         }
+        // The soft token makes UVPAA report false on ESR 153 even though the API exists.
+        assert!(js.contains("user_pref(\"security.webauth.webauthn_enable_softtoken\", false);"));
     }
 }

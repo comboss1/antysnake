@@ -82,10 +82,14 @@ export default function Page() {
 
   /* ----- actions ----- */
   const launch = useCallback(async (p: Profile) => {
-    if (!p.proxyId && data.watchdog && (!data.watchdog.healthy || data.watchdog.mismatch)) {
+    const wd = data.watchdog;
+    // Provider off means no watchdog tracking at all, so stale/empty state proves nothing.
+    // Only warn on fresh watchdog data with a real drift/leak verdict.
+    if (!p.proxyId && wd && wd.provider !== "off" && !wd.stale && (wd.mismatch || !wd.healthy)) {
       // The dialog plugin replaces window.confirm with an async version in the
       // shell, so the answer must be awaited (a bare Promise is always truthy).
-      const go = await Promise.resolve(window.confirm("VPN exit looks off — this profile would surf on your raw IP. Continue?"));
+      const where = wd.expected ? ` (expected ${wd.expected})` : "";
+      const go = await Promise.resolve(window.confirm(`VPN exit looks wrong${where} — continue anyway?`));
       if (!go) return;
     }
     let password: string | undefined;

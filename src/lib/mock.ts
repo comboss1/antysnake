@@ -63,7 +63,7 @@ let settings: Settings = {
   watchdog_expected_city: "New York", watchdog_pin: "us-nyc-wg-003",
 };
 const engines: EngineInfo[] = [
-  { id: "mullvad", label: "Mullvad Browser", family: "firefox", available: true, path: "C:/Program Files/Mullvad Browser/mullvadbrowser.exe" },
+  { id: "mullvad", label: "Mullvad Browser (managed)", family: "firefox", available: true, managed: true, provisioned: true, path: "C:/Users/skatr/AppData/Roaming/com.antysnake.app/engines/mullvad/16.0.3/mullvadbrowser.exe" },
   { id: "camoufox", label: "Camoufox (spoofed)", family: "firefox", available: true },
   { id: "chrome", label: "Google Chrome", family: "chromium", available: true, path: "C:/Program Files/Google/Chrome/Application/chrome.exe" },
   { id: "edge", label: "Microsoft Edge", family: "chromium", available: true },
@@ -205,7 +205,7 @@ export const mock = {
       case "archive_list": return [{ dir: "C:/Users/you/Archives", file: "crypto-enus.antysnake.zip", bytes: 136212596, mtime: now() - 7200, profileName: "crypto-enus" }] as R;
       case "archive_export": return { dir: "C:/Users/you/Archives", file: "export.zip", bytes: 1000, mtime: now() } as R;
       case "profiles_open_folder": return undefined as R;
-      case "app_info": return { version: "0.1.0", dataDir: "C:/Users/you/AppData/Roaming/com.antysnake.app" } as R;
+      case "app_info": return { version: "0.2.1", dataDir: "C:/Users/you/AppData/Roaming/com.antysnake.app" } as R;
       default: return undefined as R;
     }
   },

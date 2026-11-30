@@ -187,6 +187,9 @@ export function EngineSelect({
             {!engine.available && (
               <span className="ml-1 text-[11px] text-muted-foreground">not installed</span>
             )}
+            {engine.managed && !engine.provisioned && (
+              <span className="ml-1 text-[11px] text-muted-foreground">downloads on first launch</span>
+            )}
           </SelectItem>
         ))}
       </SelectContent>

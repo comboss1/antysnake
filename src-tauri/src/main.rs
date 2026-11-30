@@ -4,6 +4,7 @@ mod commands;
 mod engines;
 mod import;
 mod library;
+mod managed;
 mod model;
 mod prefs;
 mod rdp;
@@ -29,6 +30,8 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .setup(|app| {
             let root = app.path().app_data_dir()?;
             let legacy = root.parent().map(|p| p.join(store::LEGACY_ID));

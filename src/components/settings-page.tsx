@@ -5,6 +5,7 @@ import {
   LuDatabase,
   LuGauge,
   LuImport,
+  LuInfo,
   LuLayoutTemplate,
   LuLock,
   LuMapPin,
@@ -24,6 +25,7 @@ import {
 import { SiMullvad } from "react-icons/si";
 import { ImportPanel } from "@/components/settings/import-panel";
 import { RelayPicker } from "@/components/settings/relay-picker";
+import { UpdateRow } from "@/components/settings/update-row";
 import {
   ChoiceCard,
   ChoiceGroup,
@@ -112,6 +114,7 @@ const SECTIONS = [
   { id: "import", title: "Import", icon: <LuImport />, search: "import dolphin octo csv json migrate" },
   { id: "templates", title: "Templates", icon: <LuLayoutTemplate />, search: "templates fingerprint" },
   { id: "data", title: "Data", icon: <LuDatabase />, search: "data history folder version about" },
+  { id: "about", title: "About", icon: <LuInfo />, search: "about version update updates release" },
   { id: "danger", title: "Danger zone", icon: <LuTriangleAlert />, search: "danger clear reset wipe delete everything" },
 ] as const;
 
@@ -582,7 +585,6 @@ export function SettingsPage({
           <SettingsSection {...sectionProps("data")}>
             <SettingsCard>
               <SettingRow label="Data folder" description={<span className="font-mono">{info?.dataDir ?? "—"}</span>} />
-              <SettingRow label="Version" description={`AntySnake ${info?.version ?? "—"}`} />
               <SettingRow label="Clear history" description="Removes the activity log. Profiles are not touched.">
                 <Button
                   variant="soft"
@@ -600,6 +602,13 @@ export function SettingsPage({
                   Clear history
                 </Button>
               </SettingRow>
+            </SettingsCard>
+          </SettingsSection>
+
+          <SettingsSection {...sectionProps("about")}>
+            <SettingsCard>
+              <SettingRow label="Version" description={`AntySnake ${info?.version ?? "—"}`} />
+              <UpdateRow version={info?.version ?? "—"} />
             </SettingsCard>
           </SettingsSection>
 

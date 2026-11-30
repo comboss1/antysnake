@@ -15,18 +15,22 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::Child;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, State};
+
+pub struct RunTrack {
+    pub pids: HashSet<u32>,
+}
 
 pub struct AppState {
     pub dirs: Dirs,
     pub lock: Mutex<()>,
     /// Reject background work started before the last reset. Read and update under the store lock.
     reset_epoch: AtomicU64,
-    pub children: Mutex<HashMap<String, Child>>,
+    /// profile id -> root + descendant browser PIDs (never a shell wrapper)
+    pub running: Mutex<HashMap<String, RunTrack>>,
     pub starting: Mutex<HashMap<String, Instant>>,
     /// profile id -> long operation (export / import / duplicate); start/delete refuse meanwhile
     pub busy: Mutex<HashMap<String, &'static str>>,
@@ -45,7 +49,7 @@ impl AppState {
             dirs: Dirs { root },
             lock: Mutex::new(()),
             reset_epoch: AtomicU64::new(0),
-            children: Mutex::new(HashMap::new()),
+            running: Mutex::new(HashMap::new()),
             starting: Mutex::new(HashMap::new()),
             busy: Mutex::new(HashMap::new()),
             hist_lock: Mutex::new(()),
@@ -79,17 +83,14 @@ fn save_profiles(state: &AppState, list: &[Profile]) -> Result<(), String> {
 fn proxies(state: &AppState) -> Vec<Proxy> { read_json(&state.dirs.proxies()) }
 
 fn is_running(state: &AppState, id: &str) -> bool {
-    // Cheap path only: the launcher holds the Child handle, so no process scan here.
+    // Cheap path only: tracked PIDs are probed with OpenProcess, never with a process scan.
     // (A list call must never spawn one PowerShell query per profile.)
-    if let Some(st) = state.starting.lock().unwrap().get(id) {
-        if st.elapsed() < Duration::from_secs(30) { return true; }
-    }
-    let mut ch = state.children.lock().unwrap();
-    if let Some(child) = ch.get_mut(id) {
-        match child.try_wait() {
-            Ok(None) => return true,
-            _ => { ch.remove(id); }
-        }
+    if state.starting.lock().unwrap().get(id).is_some() { return true; }
+    let mut running = state.running.lock().unwrap();
+    if let Some(track) = running.get_mut(id) {
+        track.pids.retain(|pid| engines::pid_alive(*pid));
+        if !track.pids.is_empty() { return true; }
+        running.remove(id);
     }
     false
 }
@@ -476,7 +477,7 @@ pub fn profiles_start(app: AppHandle, state: State<'_, AppState>, id: String, pa
     }
     state.starting.lock().unwrap().insert(id.clone(), Instant::now());
     state.res.lock().unwrap().remove(&id);
-    let (detail, throttle) = match launch(&state, &prof) {
+    let (detail, throttle, launched) = match launch(&app, &state, &prof) {
         Ok(d) => d,
         Err(e) => {
             state.starting.lock().unwrap().remove(&id);
@@ -485,6 +486,7 @@ pub fn profiles_start(app: AppHandle, state: State<'_, AppState>, id: String, pa
             return Err(e);
         }
     };
+    state.running.lock().unwrap().insert(id.clone(), RunTrack { pids: HashSet::from([launched.pid]) });
     hist(&state, "start", Some(&prof), &detail);
     if let Ok(mut list) = load_profiles(&state) {
         if let Some(p) = list.iter_mut().find(|p| p.id == id) { p.last_start = Some(now_string()); }
@@ -492,48 +494,101 @@ pub fn profiles_start(app: AppHandle, state: State<'_, AppState>, id: String, pa
     }
     let epoch = state.reset_epoch.load(Ordering::Relaxed);
     if let Some(kbps) = throttle { spawn_throttle(&app, &prof, kbps, epoch); }
-    // monitor: quick-exit detection. Launchers and Chromium hand-offs exit at once while the real
-    // browser keeps running, so only flag a failure when no process holds the profile dir.
-    let app2 = app.clone();
-    let pid = id.clone();
-    let pname = proc_name(&prof);
+    spawn_watch(app.clone(), prof.clone(), launched, epoch);
+    Ok(serde_json::json!({"ok": true}))
+}
+
+/// Follow the launched root process; if it hands off (shortcut helper or browser singleton), adopt
+/// the real browser PIDs that hold the profile dir. Also stamps the window AUMID for taskbar groups.
+fn spawn_watch(app: AppHandle, prof: Profile, launched: engines::Launched, epoch: u64) {
     std::thread::spawn(move || {
-        let state = app2.state::<AppState>();
+        let state = app.state::<AppState>();
+        let id = prof.id.clone();
+        let dir = state.dirs.profiledata().join(&id);
+        let pname = proc_name(&prof);
+        let aumid = format!("AntySnake.{id}");
+        let short = crate::engines::short_name(&prof.engine, &prof.custom_exe);
+        let brand = crate::engines::window_brand(&prof.engine, &prof.custom_exe);
+        let prefix = format!("{short} {}", prof.name);
         let started = Instant::now();
+        let mut handle = launched.handle;
+        let mut tagged_until = Instant::now() + Duration::from_secs(12);
+        let mut scanned = Instant::now();
         loop {
             std::thread::sleep(Duration::from_millis(800));
-            let exited = {
-                let _g = state.g();
-                if epoch != state.reset_epoch.load(Ordering::Relaxed) { break; }
-                let mut ch = state.children.lock().unwrap();
-                let exited = match ch.get_mut(&pid) {
-                    Some(c) => matches!(c.try_wait(), Ok(Some(_)) | Err(_)),
-                    None => break, // stopped by the user
-                };
-                if exited { ch.remove(&pid); }
-                exited
-            };
-            if exited {
-                if started.elapsed() < Duration::from_secs(6) {
-                    let dir = state.dirs.profiledata().join(&pid);
-                    let alive = (0..3).any(|i| {
-                        if i > 0 { std::thread::sleep(Duration::from_millis(1500)); }
-                        !engines::pids_for(&dir, &pname).is_empty()
-                    });
-                    if !alive {
-                        let _g = state.g();
-                        if epoch != state.reset_epoch.load(Ordering::Relaxed) { break; }
-                        state.starting.lock().unwrap().remove(&pid);
-                        let tail = log_tail(&state, &pid);
-                        hist(&state, "start-fail", Some(&prof), if tail.is_empty() { "browser exited right after launch" } else { &tail });
-                        notify(&app2, "error", &format!("“{}” did not start", prof.name), &tail);
-                    }
-                }
+            if epoch != state.reset_epoch.load(Ordering::Relaxed) {
+                engines::close_process(handle);
                 break;
             }
+            let mut current = {
+                let mut running = state.running.lock().unwrap();
+                match running.get_mut(&id) {
+                    Some(track) => {
+                        track.pids.retain(|pid| engines::pid_alive(*pid));
+                        track.pids.iter().copied().collect::<Vec<_>>()
+                    }
+                    None => {
+                        engines::close_process(handle);
+                        break; // stopped by the user
+                    }
+                }
+            };
+            // Adopt descendants and late-starting children a few times a minute; window titles
+            // and AUMIDs are only ever applied to this profile's PIDs.
+            if scanned.elapsed() >= Duration::from_secs(5) {
+                scanned = Instant::now();
+                let found = engines::pids_for(&dir, &pname);
+                if let Some(track) = state.running.lock().unwrap().get_mut(&id) {
+                    track.pids.extend(found.into_iter().filter(|pid| engines::pid_alive(*pid)));
+                    current = track.pids.iter().copied().collect();
+                }
+            }
+            if Instant::now() < tagged_until {
+                if engines::tag_windows(&current, &aumid) > 0 { tagged_until = Instant::now() + Duration::from_secs(3); }
+            }
+            if !current.is_empty() { engines::title_windows(&current, &prefix, &brand); }
+            if !engines::process_exited(handle) {
+                state.starting.lock().unwrap().remove(&id);
+                continue;
+            }
+            engines::close_process(handle);
+            handle = 0;
+            let found = engines::pids_for(&dir, &pname);
+            if !found.is_empty() {
+                if let Some(track) = state.running.lock().unwrap().get_mut(&id) {
+                    track.pids.extend(found);
+                }
+                state.starting.lock().unwrap().remove(&id);
+                continue;
+            }
+            if state.running.lock().unwrap().get(&id).map(|t| !t.pids.is_empty()).unwrap_or(false) {
+                continue;
+            }
+            if started.elapsed() < Duration::from_secs(6) {
+                let alive = (0..3).any(|i| {
+                    if i > 0 { std::thread::sleep(Duration::from_millis(1500)); }
+                    !engines::pids_for(&dir, &pname).is_empty()
+                });
+                if alive {
+                    let found = engines::pids_for(&dir, &pname);
+                    if let Some(track) = state.running.lock().unwrap().get_mut(&id) { track.pids.extend(found); }
+                    state.starting.lock().unwrap().remove(&id);
+                    continue;
+                }
+                let _g = state.g();
+                if epoch != state.reset_epoch.load(Ordering::Relaxed) { break; }
+                state.running.lock().unwrap().remove(&id);
+                state.starting.lock().unwrap().remove(&id);
+                let tail = log_tail(&state, &id);
+                hist(&state, "start-fail", Some(&prof), if tail.is_empty() { "browser exited right after launch" } else { &tail });
+                notify(&app, "error", &format!("“{}” did not start", prof.name), &tail);
+                break;
+            }
+            state.running.lock().unwrap().remove(&id);
+            state.starting.lock().unwrap().remove(&id);
+            break;
         }
     });
-    Ok(serde_json::json!({"ok": true}))
 }
 
 /// Chromium network throttle: attach over DevTools, then hold the session until the browser exits.
@@ -560,11 +615,21 @@ fn spawn_throttle(app: &AppHandle, prof: &Profile, kbps: i64, epoch: u64) {
 }
 
 /// Direct launch by engine family. Gecko: user.js (+ bookmark import); Chromium: proxy switch and
-/// optional DevTools port for throttling. Returns (history detail, throttle kbps to apply).
-fn launch(state: &AppState, prof: &Profile) -> Result<(String, Option<i64>), String> {
+/// optional DevTools port for throttling. Mullvad always uses the app-owned, provisioned build.
+/// Returns (history detail, throttle kbps to apply, launched root).
+fn launch(app: &AppHandle, state: &AppState, prof: &Profile) -> Result<(String, Option<i64>, engines::Launched), String> {
     let id = &prof.id;
     let family = engines::family(&prof.engine, &prof.custom_exe);
-    let exe = engines::exe_for(&prof.engine, &prof.custom_exe)?;
+    let exe = if prof.engine == "mullvad" {
+        if crate::managed::installed_exe(&state.dirs.root).is_none() {
+            notify(app, "info", "Downloading Mullvad Browser", &format!("One-time {} MB app-owned download, verified by SHA-256", crate::managed::ARCHIVE_BYTES / 1024 / 1024));
+        }
+        crate::managed::provision(&state.dirs.root, |got, total| {
+            let _ = app.emit("engine-provision", serde_json::json!({"engine": "mullvad", "version": crate::managed::VERSION, "downloaded": got, "total": total}));
+        })?
+    } else {
+        engines::exe_for(&prof.engine, &prof.custom_exe)?
+    };
     let data_dir = state.dirs.profiledata().join(id);
     fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
     let proxy = proxies(state).into_iter().find(|p| p.id == prof.proxy_id);
@@ -598,8 +663,7 @@ fn launch(state: &AppState, prof: &Profile) -> Result<(String, Option<i64>), Str
     let urls = library::startup_urls(&prof.homepage, &homepages);
     let log_path = state.dirs.logs().join(format!("{id}.log"));
     let args = engines::launch_args(family, &data_dir, &urls, &extra);
-    let child = engines::spawn_browser_taskbar(&exe, &args, &data_dir, id, &log_path)?;
-    state.children.lock().unwrap().insert(id.clone(), child);
+    let launched = engines::spawn_browser_taskbar(&exe, &args, &data_dir, id, &log_path)?;
     library::commit_marker(&data_dir, bm_hash);
     if family != engines::CHROMIUM && kbps > 0 {
         if let Ok(mut f) = fs::OpenOptions::new().append(true).open(&log_path) {
@@ -608,43 +672,43 @@ fn launch(state: &AppState, prof: &Profile) -> Result<(String, Option<i64>), Str
     }
     Ok((
         format!(
-            "{} engine ({family}); libraries ({mw}): {} homepage(s), {} bookmark(s){}",
-            prof.engine, homepages.len(), bookmarks.len(),
+            "{} engine ({family}){}; libraries ({mw}): {} homepage(s), {} bookmark(s){}",
+            prof.engine, if prof.engine == "mullvad" { format!(" {}", crate::managed::VERSION) } else { String::new() },
+            homepages.len(), bookmarks.len(),
             if notes.is_empty() { String::new() } else { format!("; {}", notes.join(", ")) }
         ),
         throttle,
+        launched,
     ))
 }
 
 fn stop_child(state: &AppState, id: &str) -> Result<(), String> {
-    let mut children = state.children.lock().unwrap();
-    if let Some(c) = children.get_mut(id) {
-        let err = |e| format!("could not stop tracked child for {id}: {e}");
-        if c.try_wait().map_err(err)?.is_none() {
-            if let Err(e) = c.kill() {
-                if c.try_wait().map_err(err)?.is_none() { return Err(err(e)); }
-            }
-            c.wait().map_err(err)?;
-        }
-        children.remove(id);
+    let pids: Vec<u32> = state.running.lock().unwrap().remove(id).map(|t| t.pids.into_iter().collect()).unwrap_or_default();
+    if pids.is_empty() { return Ok(()); }
+    let errors: Vec<String> = pids.iter().filter_map(|&pid| engines::kill_pid(pid).err()).collect();
+    // A tree kill can stop another target before taskkill reaches it. Report only real failures.
+    if !errors.is_empty() {
+        let remaining: Vec<u32> = pids.into_iter().filter(|pid| engines::pid_alive(*pid)).collect();
+        if !remaining.is_empty() { return Err(errors[0].clone()); }
     }
     Ok(())
 }
 
-/// Kill the tracked child and every process of this profile; returns how many pids were found.
+/// Kill every tracked and every profile-dir process of this profile; returns how many pids were found.
 fn kill_profile(state: &AppState, p: &Profile) -> Result<usize, String> {
     let dir = state.dirs.profiledata().join(&p.id);
     let exe = proc_name(p);
-    let pids = engines::try_pids_for(&dir, &exe)?;
+    let mut all: HashSet<u32> = engines::try_pids_for(&dir, &exe)?.into_iter().collect();
+    all.extend(state.running.lock().unwrap().remove(&p.id).map(|t| t.pids).unwrap_or_default());
+    let pids: Vec<u32> = all.into_iter().collect();
     let errors: HashMap<u32, String> = pids.iter().filter_map(|&pid| engines::kill_pid(pid).err().map(|e| (pid, e))).collect();
-    stop_child(state, &p.id)?;
-    // A tree kill can stop another target before taskkill reaches it. Report only real failures.
-    if !errors.is_empty() {
-        let remaining = engines::try_pids_for(&dir, &exe)?;
-        if let Some(e) = remaining.iter().find_map(|pid| errors.get(pid)) { return Err(e.clone()); }
-    }
     state.starting.lock().unwrap().remove(&p.id);
     state.res.lock().unwrap().remove(&p.id);
+    // A tree kill can stop another target before taskkill reaches it. Report only real failures.
+    if !errors.is_empty() {
+        let remaining: Vec<u32> = pids.iter().copied().filter(|pid| engines::pid_alive(*pid)).collect();
+        if let Some(e) = remaining.iter().find_map(|pid| errors.get(pid)) { return Err(e.clone()); }
+    }
     Ok(pids.len())
 }
 
@@ -707,13 +771,14 @@ fn reset_all(state: &AppState) -> Result<(), String> {
             if !valid_id(&p.id) { return Err("profiles.json contains an invalid profile ID".into()); }
             kill_profile(state, &p)?;
         }
-        let unlisted: Vec<_> = state.children.lock().unwrap().keys().cloned().collect();
+        let unlisted: Vec<_> = state.running.lock().unwrap().keys().cloned().collect();
         for id in unlisted { stop_child(state, &id)?; }
         Ok(())
     })?;
 
     state.reset_epoch.fetch_add(1, Ordering::Relaxed);
     state.starting.lock().unwrap().clear();
+    state.running.lock().unwrap().clear();
     state.res.lock().unwrap().clear();
     notifs.clear();
     *state.watchdog.lock().unwrap() = fresh_watchdog(&settings);
@@ -1966,7 +2031,7 @@ pub fn clear_everything(app: AppHandle, state: State<'_, AppState>) -> Result<Va
 }
 
 #[tauri::command(async)]
-pub fn engines_list() -> Vec<EngineInfo> { engines::discover() }
+pub fn engines_list(state: State<'_, AppState>) -> Vec<EngineInfo> { engines::discover(Some(&state.dirs.root)) }
 
 /// Mullvad relays (host, city, country), cached for 10 minutes.
 #[tauri::command(async)]
@@ -2157,6 +2222,25 @@ mod tests {
     }
 
     #[test]
+    fn tracking_uses_live_pids_not_a_launcher_handle() {
+        let st = tmp_state();
+        #[cfg(windows)]
+        let mut gone = std::process::Command::new("cmd").args(["/c", "exit"]).spawn().unwrap();
+        #[cfg(not(windows))]
+        let mut gone = std::process::Command::new("true").spawn().unwrap();
+        let dead = gone.id();
+        gone.wait().unwrap();
+        st.running.lock().unwrap().insert("alive".into(), RunTrack { pids: HashSet::from([std::process::id()]) });
+        st.running.lock().unwrap().insert("dead".into(), RunTrack { pids: HashSet::from([dead]) });
+        assert!(is_running(&st, "alive"));
+        assert!(!is_running(&st, "dead"));
+        assert!(!st.running.lock().unwrap().contains_key("dead"));
+        st.starting.lock().unwrap().insert("starting".into(), Instant::now());
+        assert!(is_running(&st, "starting"));
+        fs::remove_dir_all(&st.dirs.root).unwrap();
+    }
+
+    #[test]
     fn clear_everything_resets_stores_and_preserves_data() {
         let st = tmp_state();
         let root = &st.dirs.root;
@@ -2173,7 +2257,7 @@ mod tests {
         #[cfg(not(windows))]
         let mut child = std::process::Command::new("sleep").arg("30").spawn().unwrap();
         assert!(child.try_wait().unwrap().is_none());
-        st.children.lock().unwrap().insert(prof.id.clone(), child);
+        st.running.lock().unwrap().insert(prof.id.clone(), RunTrack { pids: HashSet::from([child.id()]) });
         st.starting.lock().unwrap().insert(prof.id.clone(), Instant::now());
         st.starting.lock().unwrap().insert("unlisted".into(), Instant::now());
         st.notifs.lock().unwrap().push(Notif {
@@ -2201,7 +2285,7 @@ mod tests {
         assert_eq!(history.len(), 1);
         assert_eq!((&*history[0].kind, &*history[0].detail), ("clear", "everything reset to defaults"));
         for path in &preserved { assert_eq!(fs::read_to_string(path).unwrap(), "keep me"); }
-        assert!(st.children.lock().unwrap().is_empty());
+        assert!(st.running.lock().unwrap().is_empty());
         assert!(st.starting.lock().unwrap().is_empty());
         assert!(st.notifs.lock().unwrap().is_empty());
         assert_eq!(serde_json::to_value(&*st.watchdog.lock().unwrap()).unwrap(), serde_json::to_value(fresh_watchdog(&Settings::default())).unwrap());

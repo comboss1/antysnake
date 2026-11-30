@@ -25,6 +25,8 @@ export interface EngineOption {
   family: EngineInfo["family"];
   /** Unknown until the backend answers; treated as available meanwhile. */
   available: boolean;
+  managed: boolean;
+  provisioned: boolean;
   path?: string;
 }
 
@@ -46,6 +48,8 @@ export function useEngines(): EngineOption[] {
       label: ENGINE_INFO[id].label,
       family: ENGINE_INFO[id].family,
       available: id === "custom" ? true : list ? (info?.available ?? false) : true,
+      managed: info?.managed ?? id === "mullvad",
+      provisioned: info?.provisioned ?? false,
       path: info?.path,
     };
   });

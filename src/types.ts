@@ -7,6 +7,8 @@ export interface EngineInfo {
   label: string;
   family: EngineFamily;
   available: boolean;
+  managed?: boolean;
+  provisioned?: boolean;
   path?: string;
 }
 
@@ -178,7 +180,7 @@ export interface ProfileTemplate {
 }
 
 export const ENGINE_INFO: Record<Engine, { label: string; family: EngineFamily }> = {
-  mullvad: { label: "Mullvad Browser", family: "firefox" },
+  mullvad: { label: "Mullvad Browser (managed)", family: "firefox" },
   camoufox: { label: "Camoufox (spoofed)", family: "firefox" },
   chrome: { label: "Google Chrome", family: "chromium" },
   edge: { label: "Microsoft Edge", family: "chromium" },

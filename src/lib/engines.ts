@@ -9,6 +9,8 @@ export interface EngineInfo {
   label: string;
   family: EngineFamily;
   available: boolean;
+  managed?: boolean;
+  provisioned?: boolean;
   path?: string;
 }
 

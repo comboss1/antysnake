@@ -251,6 +251,10 @@ pub struct EngineInfo {
     pub label: String,
     pub family: String,
     pub available: bool,
+    /// Ships with the app and is provisioned under the app data dir.
+    pub managed: bool,
+    /// Managed engine whose pinned build is already on disk.
+    pub provisioned: bool,
     #[serde(skip_serializing_if = "Option::is_none")] pub path: Option<String>,
 }
 

@@ -30,8 +30,16 @@
   "bundle": {
     "active": true,
     "targets": ["nsis", "app", "deb", "appimage"],
+    "createUpdaterArtifacts": true,
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.ico"],
     "shortDescription": "AntySnake — local browser profile manager",
     "licenseFile": "../LICENSE"
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEJGOTdCNDEzMDlBOTdENUQKUldSZGZha0pFN1NYdjl3eXUvSS9hc2ZtT3pKYmJQYjRXcTNSeGZ6TVRYL0s4ejdFVFlXb251a1UK",
+      "endpoints": ["https://github.com/comboss1/antysnake/releases/latest/download/latest.json"],
+      "windows": { "installMode": "passive" }
+    }
   }
 }
