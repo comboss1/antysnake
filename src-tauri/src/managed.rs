@@ -15,7 +15,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum ArchiveKind { Zip, Exe }
+pub enum ArchiveKind { Zip, Exe, TarXz }
 
 pub struct Recipe {
     pub engine: &'static str,
@@ -25,55 +25,102 @@ pub struct Recipe {
     pub bytes: u64,
     pub kind: ArchiveKind,
     pub exe_rel: &'static str,
+    /// Where the browser tree carries its `defaults/pref` (empty = archive root).
+    pub defaults_dir: &'static str,
     /// Duplicate top-level tree inside some NSIS payloads (Mullvad).
     pub duplicate: Option<&'static str>,
 }
 
 /// Pinned recipes. Checksums came from:
 /// - Chrome: Chrome for Testing Stable JSON (asset bytes hashed locally; the JSON carries URLs only)
-/// - Chromium: Chromium snapshot build r1758218 (hashed locally)
+/// - Chromium: Chromium snapshot build (hashed locally; revision differs per platform)
 /// - Firefox: https://archive.mozilla.org/pub/firefox/releases/161.0/SHA256SUMS
-/// - Brave: official GitHub release asset (hashed locally)
+/// - Brave: official GitHub release asset (`.sha256` published on Linux, hashed locally on Windows)
 /// - Camoufox: official GitHub release asset (hashed locally)
 /// - Mullvad: signed https://cdn.mullvad.net/browser/16.0.3/sha256sums-signed-build.txt
+#[cfg(windows)]
 pub const RECIPES: &[Recipe] = &[
     Recipe {
         engine: "mullvad", version: "16.0.3",
         url: "https://cdn.mullvad.net/browser/16.0.3/mullvad-browser-windows-x86_64-16.0.3.exe",
         sha256: "22d99048713e00ca8d5094feade7363f7c7653b131424df7149f419dc87ca530",
-        bytes: 110_171_352, kind: ArchiveKind::Exe, exe_rel: "mullvadbrowser.exe", duplicate: Some("Browser"),
+        bytes: 110_171_352, kind: ArchiveKind::Exe, exe_rel: "mullvadbrowser.exe", defaults_dir: "", duplicate: Some("Browser"),
     },
     Recipe {
         engine: "chrome", version: "158.0.8127.88",
         url: "https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.88/win64/chrome-win64.zip",
         sha256: "fda73ca9ffc7f02c5c85165cb472152540a76a7cecd8ec11314ea781e4454109",
-        bytes: 214_931_627, kind: ArchiveKind::Zip, exe_rel: "chrome-win64/chrome.exe", duplicate: None,
+        bytes: 214_931_627, kind: ArchiveKind::Zip, exe_rel: "chrome-win64/chrome.exe", defaults_dir: "chrome-win64", duplicate: None,
     },
     Recipe {
         engine: "chromium", version: "r1758218",
         url: "https://storage.googleapis.com/chromium-browser-snapshots/Win_x64/1758218/chrome-win.zip",
         sha256: "4b859c93c2cc3a060afd2f6772a5cd67f820b2d33f88b1e1ea576874d52d1815",
-        bytes: 491_400_316, kind: ArchiveKind::Zip, exe_rel: "chrome-win/chrome.exe", duplicate: None,
+        bytes: 491_400_316, kind: ArchiveKind::Zip, exe_rel: "chrome-win/chrome.exe", defaults_dir: "chrome-win", duplicate: None,
     },
     Recipe {
         engine: "brave", version: "1.100.59",
         url: "https://github.com/brave/brave-browser/releases/download/v1.100.59/brave-v1.100.59-win32-x64.zip",
         sha256: "902781a8defb5331a15fdc2bdc062af00302bd90047171e7377d07208830d44e",
-        bytes: 259_444_090, kind: ArchiveKind::Zip, exe_rel: "brave.exe", duplicate: None,
+        bytes: 259_444_090, kind: ArchiveKind::Zip, exe_rel: "brave.exe", defaults_dir: "", duplicate: None,
     },
     Recipe {
         engine: "firefox", version: "161.0",
         url: "https://archive.mozilla.org/pub/firefox/releases/161.0/win64/en-US/Firefox%20Setup%20161.0.exe",
         sha256: "8368757b8e39ffe0441b2489e051d0d5ffc016c246ed5634495104da0e66fa83",
-        bytes: 96_488_024, kind: ArchiveKind::Exe, exe_rel: "core/firefox.exe", duplicate: None,
+        bytes: 96_488_024, kind: ArchiveKind::Exe, exe_rel: "core/firefox.exe", defaults_dir: "core", duplicate: None,
     },
     Recipe {
         engine: "camoufox", version: "159.0-beta.43",
         url: "https://github.com/daijro/camoufox/releases/download/v159.0-beta.43/camoufox-159.0-beta.43-win.x86_64.zip",
         sha256: "e9bba4a1057dec1ecb84c40d860529b67ecd18a70a3ad47ad4055522f3b092b4",
-        bytes: 1_327_924_520, kind: ArchiveKind::Zip, exe_rel: "camoufox.exe", duplicate: None,
+        bytes: 1_327_924_520, kind: ArchiveKind::Zip, exe_rel: "camoufox.exe", defaults_dir: "", duplicate: None,
     },
 ];
+
+#[cfg(target_os = "linux")]
+pub const RECIPES: &[Recipe] = &[
+    Recipe {
+        engine: "mullvad", version: "16.0.3",
+        url: "https://cdn.mullvad.net/browser/16.0.3/mullvad-browser-linux-x86_64-16.0.3.tar.xz",
+        sha256: "73deadb98edae3ca88d6607681bd904e9cba61efd429386970e2ee5749f86bed",
+        bytes: 0, kind: ArchiveKind::TarXz, exe_rel: "mullvad-browser/Browser/mullvadbrowser", defaults_dir: "mullvad-browser/Browser", duplicate: None,
+    },
+    Recipe {
+        engine: "chrome", version: "158.0.8127.88",
+        url: "https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.88/linux64/chrome-linux64.zip",
+        sha256: "59e3b43f8b3aaa292238fbdcfb36a93127debd53e212510dcdc2cc8812b4b57e",
+        bytes: 208_082_347, kind: ArchiveKind::Zip, exe_rel: "chrome-linux64/chrome", defaults_dir: "chrome-linux64", duplicate: None,
+    },
+    Recipe {
+        engine: "chromium", version: "r1759126",
+        url: "https://storage.googleapis.com/chromium-browser-snapshots/Linux_x64/1759126/chrome-linux.zip",
+        sha256: "171f8ed19b57006d6bc203b8e55eb4e5c3e3f9743b7879c013582803f604b557",
+        bytes: 263_553_934, kind: ArchiveKind::Zip, exe_rel: "chrome-linux/chrome", defaults_dir: "chrome-linux", duplicate: None,
+    },
+    Recipe {
+        engine: "brave", version: "1.100.59",
+        url: "https://github.com/brave/brave-browser/releases/download/v1.100.59/brave-browser-1.100.59-linux-amd64.zip",
+        sha256: "54ef4f65ba3b6fa6ed767820e005d606196fc9b78b65cc6da68cfea2eb7c0a75",
+        bytes: 221_883_688, kind: ArchiveKind::Zip, exe_rel: "brave", defaults_dir: "", duplicate: None,
+    },
+    Recipe {
+        engine: "firefox", version: "161.0",
+        url: "https://archive.mozilla.org/pub/firefox/releases/161.0/linux-x86_64/en-US/firefox-161.0.tar.xz",
+        sha256: "3e9b1e5132d7b53b1ad968c7300281e90e6a0ef57d0656b1516202d686d25733",
+        bytes: 0, kind: ArchiveKind::TarXz, exe_rel: "firefox/firefox", defaults_dir: "firefox", duplicate: None,
+    },
+    Recipe {
+        engine: "camoufox", version: "159.0-beta.43",
+        url: "https://github.com/daijro/camoufox/releases/download/v159.0-beta.43/camoufox-159.0-beta.43-lin.x86_64.zip",
+        sha256: "9315ff337b730b697a17298b37575945036a2607b888759e900bc31f7f910cb2",
+        bytes: 1_313_063_487, kind: ArchiveKind::Zip, exe_rel: "camoufox-bin", defaults_dir: "", duplicate: None,
+    },
+];
+
+/// macOS still falls back to system browsers until its archives are pinned.
+#[cfg(target_os = "macos")]
+pub const RECIPES: &[Recipe] = &[];
 
 pub const MANAGED_ENGINES: [&str; 6] = ["mullvad", "chrome", "chromium", "brave", "firefox", "camoufox"];
 
@@ -224,6 +271,11 @@ fn extract_zip(archive: &Path, staging: &Path) -> Result<(), String> {
         if let Some(parent) = out.parent() { fs::create_dir_all(parent).map_err(|e| e.to_string())?; }
         let mut target = fs::File::create(&out).map_err(|e| e.to_string())?;
         std::io::copy(&mut entry, &mut target).map_err(|e| e.to_string())?;
+        #[cfg(unix)]
+        if let Some(mode) = entry.unix_mode() {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&out, fs::Permissions::from_mode(mode));
+        }
     }
     Ok(())
 }
@@ -256,18 +308,31 @@ fn merge_duplicate(staging: &Path, duplicate: Option<&str>) -> Result<(), String
     fs::remove_dir_all(&copy).map_err(|e| e.to_string())
 }
 
-fn install_defaults(staging: &Path, engine: &str) -> Result<(), String> {
-    if !matches!(engine, "mullvad" | "firefox" | "camoufox") { return Ok(()); }
-    let prefs = staging.join("defaults").join("pref");
+fn extract_tarxz(archive: &Path, staging: &Path) -> Result<(), String> {
+    let status = Command::new("tar")
+        .arg("-xJf").arg(archive)
+        .arg("-C").arg(staging)
+        .arg("--no-same-owner")
+        .hidden()
+        .status()
+        .map_err(|e| format!("could not run tar: {e}"))?;
+    if !status.success() { return Err(format!("tar failed ({status})")); }
+    Ok(())
+}
+
+fn install_defaults(staging: &Path, recipe: &Recipe) -> Result<(), String> {
+    if !matches!(recipe.engine, "mullvad" | "firefox" | "camoufox") { return Ok(()); }
+    let root = if recipe.defaults_dir.is_empty() { staging.to_path_buf() } else { staging.join(recipe.defaults_dir) };
+    let prefs = root.join("defaults").join("pref");
     fs::create_dir_all(&prefs).map_err(|e| e.to_string())?;
-    fs::write(staging.join("antysnake.cfg"), MANAGED_CFG).map_err(|e| e.to_string())?;
+    fs::write(root.join("antysnake.cfg"), MANAGED_CFG).map_err(|e| e.to_string())?;
     fs::write(prefs.join("zz-antysnake-autoconfig.js"), AUTOCONFIG_PREF).map_err(|e| e.to_string())
 }
 
 fn download(root: &Path, recipe: &Recipe, progress: &mut dyn FnMut(u64, u64)) -> Result<PathBuf, String> {
     let base = engine_dir(root, recipe.engine);
     fs::create_dir_all(&base).map_err(|e| e.to_string())?;
-    let ext = match recipe.kind { ArchiveKind::Zip => "zip", ArchiveKind::Exe => "exe" };
+    let ext = match recipe.kind { ArchiveKind::Zip => "zip", ArchiveKind::Exe => "exe", ArchiveKind::TarXz => "tar.xz" };
     let part = base.join(format!(".{}.part", recipe.version));
     let _ = fs::remove_file(&part);
     let client = reqwest::blocking::Client::builder()
@@ -323,12 +388,13 @@ pub fn provision(root: &Path, engine: &str, mut progress: impl FnMut(u64, u64)) 
         match recipe.kind {
             ArchiveKind::Zip => extract_zip(&archive, &staging)?,
             ArchiveKind::Exe => extract_exe(seven_zip().as_deref(), &archive, &staging)?,
+            ArchiveKind::TarXz => extract_tarxz(&archive, &staging)?,
         }
         merge_duplicate(&staging, recipe.duplicate)?;
         if !staging.join(recipe.exe_rel).is_file() {
             return Err(format!("archive did not contain {}", recipe.exe_rel));
         }
-        install_defaults(&staging, engine)?;
+        install_defaults(&staging, recipe)?;
         fs::write(staging.join("antysnake-build.json"), serde_json::to_string_pretty(&json!({
             "engine": engine, "version": recipe.version, "sha256": recipe.sha256, "source": recipe.url,
         })).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
@@ -464,13 +530,16 @@ mod tests {
     fn managed_defaults_only_ship_with_gecko() {
         let base = std::env::temp_dir().join(format!("as-prefs-{}", uuid::Uuid::new_v4().simple()));
         fs::create_dir_all(&base).unwrap();
-        install_defaults(&base, "firefox").unwrap();
-        let auto = fs::read_to_string(base.join("defaults/pref/zz-antysnake-autoconfig.js")).unwrap();
+        let fx = recipe("firefox").unwrap();
+        install_defaults(&base, fx).unwrap();
+        let root = base.join(fx.defaults_dir);
+        let auto = fs::read_to_string(root.join("defaults/pref/zz-antysnake-autoconfig.js")).unwrap();
         assert!(auto.contains("general.config.filename"));
-        fs::remove_file(base.join("antysnake.cfg")).unwrap();
-        fs::remove_dir_all(base.join("defaults")).unwrap();
-        install_defaults(&base, "chrome").unwrap();
-        assert!(!base.join("antysnake.cfg").exists());
+        assert!(root.join("antysnake.cfg").is_file());
+        fs::remove_dir_all(&base).unwrap();
+        fs::create_dir_all(&base).unwrap();
+        install_defaults(&base, recipe("chrome").unwrap()).unwrap();
+        assert!(!base.join(fx.defaults_dir).exists());
         fs::remove_dir_all(base).unwrap();
     }
 }

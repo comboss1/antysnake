@@ -194,7 +194,7 @@ pub fn exe_for(engine: &str, custom_exe: &str) -> Result<PathBuf, String> { syst
 /// availability stays true even before the first download, and `path` only exists once provisioned.
 pub fn discover(root: Option<&Path>) -> Vec<EngineInfo> {
     ENGINES.iter().map(|(id, lbl, fam, _)| {
-        let managed = cfg!(windows) && *id != "custom";
+        let managed = cfg!(any(windows, target_os = "linux")) && *id != "custom";
         let path = if managed {
             root.and_then(|root| crate::managed::installed_exe(root, id))
         } else if *id == "custom" {
@@ -202,11 +202,14 @@ pub fn discover(root: Option<&Path>) -> Vec<EngineInfo> {
         } else {
             system_exe(id, "").ok()
         };
+        let drm = path.as_ref().filter(|_| matches!(*id, "chrome" | "chromium"))
+            .map(|p| p.parent().map(|d| d.join("WidevineCdm").is_dir()).unwrap_or(false));
         EngineInfo {
             id: id.to_string(), label: lbl.to_string(), family: fam.to_string(),
             available: managed || path.is_some(), managed, provisioned: path.is_some(),
             version: crate::managed::version(id).map(str::to_string),
             size_bytes: root.filter(|_| managed).map(|root| crate::managed::installed_size(root, id)).unwrap_or(0),
+            drm,
             path: path.map(|p| p.display().to_string()),
         }
     }).collect()

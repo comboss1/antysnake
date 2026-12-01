@@ -257,6 +257,8 @@ pub struct EngineInfo {
     pub provisioned: bool,
     pub version: Option<String>,
     pub size_bytes: u64,
+    /// Chromium-family only: Widevine present next to the binary.
+    #[serde(default)] pub drm: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")] pub path: Option<String>,
 }
 

@@ -52,7 +52,7 @@ export function ManagedEngines() {
             key={engine.id}
             icon={<RowIcon engine={engine.id} />}
             label={engine.label.replace(" (managed)", "")}
-            description={`${engine.version ?? "—"} · ${size(engine.sizeBytes ?? 0)}${pct === null ? "" : ` · ${pct}%`}`}
+            description={`${engine.version ?? "—"} · ${size(engine.sizeBytes ?? 0)}${engine.drm == null ? "" : engine.drm ? " · DRM" : " · no DRM"}${pct === null ? "" : ` · ${pct}%`}`}
           >
             <Button
               variant="soft"

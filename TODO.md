@@ -5,12 +5,13 @@
 - Publish flow: re-add remote, tag, verify the signed release + `latest.json`, then disconnect again.
 
 ## Engines
-- **Linux/macOS managed archives** — recipes are Windows-only. Add Linux/macOS variants (Chrome for Testing linux64/mac, Firefox tar.xz/dmg, Brave and Camoufox linux/mac zips), tar/tar.xz traversal-safe extraction and per-platform exe paths. Until then non-Windows launches fall back to system builds.
-- **Unverified managed engines**: Chromium r1758218 provisioning was not run on this machine; Camoufox extraction succeeded but its window was not launched. Brave, Chrome and Firefox were provisioned and launched for real.
+- **Linux**: managed recipes now pinned for all engines (tar.xz/zip, published or locally computed SHA-256), but the Linux target itself is unbuilt/unverified here — first task on a Linux box is `make check` plus one real provision/launch per engine.
+- **macOS**: no managed recipes yet (system fallback); needs `.dmg`/`.pkg` handling and hashes.
+- **Managed engines verified on Windows**: Brave, Chrome, Firefox, Chromium (headless render) and Camoufox (binary runs, version prints). Mullvad verified earlier incl. passkeys.
+- **DRM**: CfT Chrome/Chromium ship no Widevine — the engines UI shows "no DRM"; Brave is the DRM-capable Chromium option.
 - **Microsoft Edge removed**; stored profiles migrate to Chrome on load and are persisted. `msedge.exe` remains only in custom-executable family detection.
 - Size/update policy for managed engines (keep-last-N versions, background update, optional per-profile pin).
-- Codecs/DRM check per managed Chromium build (Widevine/H.264) before making it the default.
-- Full Chromium launch-parity so it isn't a vanilla fingerprint: per-profile `--user-agent`, `--window-size`, `--lang`, device scale factor matched to the spoofed screen, `--disable-blink-features=AutomationControlled`, no `--enable-automation`, WebRTC off, persistent profile per identity.
+- Full Chromium launch-parity so it isn't a vanilla fingerprint: done for UA/window/lang/DNT/WebRTC/AutomationControlled; still missing timezone injection and per-profile device-scale matching.
 - Automated passkey/WebAuthn smoke test against the managed Mullvad build (headless profile + local page checking `PublicKeyCredential` / UVPAA).
 
 ## Platform polish

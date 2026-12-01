@@ -11,6 +11,7 @@ export interface EngineInfo {
   provisioned?: boolean;
   version?: string;
   sizeBytes?: number;
+  drm?: boolean | null;
   path?: string;
 }
 

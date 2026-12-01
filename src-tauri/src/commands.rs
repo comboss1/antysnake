@@ -669,6 +669,23 @@ fn launch(app: &AppHandle, state: &AppState, prof: &Profile) -> Result<(String, 
         if let Some(px) = proxy.as_ref().filter(|p| !p.host.trim().is_empty() && p.port > 0) {
             extra.push(engines::chromium_proxy(&px.r#type, &px.host, px.port));
         }
+        // Keep the Chromium fingerprint from looking like a bare automation browser.
+        extra.push("--disable-blink-features=AutomationControlled".into());
+        if prof.screen_w > 0 && prof.screen_h > 0 {
+            extra.push(format!("--window-size={},{}", prof.screen_w, prof.screen_h));
+        }
+        if !prof.language.trim().is_empty() {
+            extra.push(format!("--lang={}", prof.language.trim().split(',').next().unwrap_or("en-US")));
+        }
+        if !prof.user_agent.trim().is_empty() {
+            extra.push(format!("--user-agent={}", prof.user_agent.trim()));
+        }
+        if prof.dnt {
+            extra.push("--enable-do-not-track".into());
+        }
+        if matches!(prof.webrtc.as_str(), "disable" | "disable_udp") {
+            extra.push("--force-webrtc-ip-handling-policy=disable_non_proxied_udp".into());
+        }
         if kbps > 0 {
             let _ = fs::remove_file(data_dir.join("DevToolsActivePort"));
             extra.push("--remote-debugging-port=0".into());
