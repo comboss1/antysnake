@@ -15,7 +15,32 @@ mod vault;
 mod vpn;
 
 use commands::AppState;
+use std::io::Write;
 use tauri::Manager;
+
+fn logs_dir() -> Option<std::path::PathBuf> {
+    std::env::var_os("APPDATA").filter(|v| !v.is_empty()).map(std::path::PathBuf::from)
+        .map(|p| p.join("com.antysnake.app").join("logs"))
+}
+
+fn epoch_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// Panic + startup log under the app data dir; both stay local.
+fn install_logging() {
+    let Some(dir) = logs_dir() else { return };
+    let _ = std::fs::create_dir_all(&dir);
+    let hook_path = dir.join("panic.log");
+    std::panic::set_hook(Box::new(move |info| {
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&hook_path) {
+            let _ = writeln!(f, "[{}] v{} {}: {} @ {:?}", epoch_secs(), env!("CARGO_PKG_VERSION"), std::env::consts::OS, info, info.location());
+        }
+    }));
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("startup.log")) {
+        let _ = writeln!(f, "[{}] start v{} {} {}", epoch_secs(), env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH);
+    }
+}
 
 /// WebView2 data (renderer localStorage) lives under %LOCALAPPDATA%\<identifier>; it is in use once
 /// the window exists, so it is moved before the builder runs. Best effort, rename only.
@@ -26,6 +51,7 @@ fn migrate_local_webview_data() {
 }
 
 fn main() {
+    install_logging();
     migrate_local_webview_data();
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
@@ -104,6 +130,7 @@ fn main() {
             commands::notifications_read,
             commands::notifications_dismiss,
             commands::app_info,
+            commands::app_diagnostics,
             commands::engines_list,
             commands::engines_provision,
             commands::relays_list,

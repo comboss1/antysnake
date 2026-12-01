@@ -15,6 +15,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -704,7 +705,18 @@ fn launch(app: &AppHandle, state: &AppState, prof: &Profile) -> Result<(String, 
     let urls = library::startup_urls(&prof.homepage, &homepages);
     let log_path = state.dirs.logs().join(format!("{id}.log"));
     let args = engines::launch_args(family, &data_dir, &urls, &extra);
-    let launched = engines::spawn_browser_taskbar(&exe, &args, &data_dir, id, &log_path)?;
+    let launched = match engines::spawn_browser_taskbar(&exe, &args, &data_dir, id, &log_path) {
+        Ok(launched) => launched,
+        Err(e) => {
+            #[cfg(windows)]
+            {
+                notes.push(format!("taskbar launch unavailable ({e}); launched directly"));
+                engines::spawn_browser_plain(&exe, &args, &log_path)?
+            }
+            #[cfg(not(windows))]
+            { return Err(e); }
+        }
+    };
     if let Some(note) = fallback { notes.push(note); }
     library::commit_marker(&data_dir, bm_hash);
     if family != engines::CHROMIUM && kbps > 0 {
@@ -1318,6 +1330,55 @@ pub fn notifications_dismiss(state: State<'_, AppState>, id: String) -> Result<V
 #[tauri::command]
 pub fn app_info(app: AppHandle, state: State<'_, AppState>) -> Value {
     serde_json::json!({"version": app.package_info().version.to_string(), "dataDir": state.dirs.root.display().to_string()})
+}
+
+fn zip_put<W: Write + std::io::Seek>(z: &mut zip::ZipWriter<W>, name: &str, body: &[u8], opt: zip::write::SimpleFileOptions) -> Result<(), String> {
+    z.start_file(name, opt).map_err(|e| e.to_string())?;
+    z.write_all(body).map_err(|e| e.to_string())
+}
+
+/// Bundle of local state for bug reports: versions, engine states, settings, history tail and logs.
+#[tauri::command]
+pub fn app_diagnostics(app: AppHandle, state: State<'_, AppState>) -> Result<String, String> {
+    let dir = state.dirs.root.join("diagnostics");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join(format!("diagnostics-{}.zip", now_string().replace([':', ' '], "-")));
+    let mut z = zip::ZipWriter::new(fs::File::create(&path).map_err(|e| e.to_string())?);
+    let opt = zip::write::SimpleFileOptions::default();
+
+    #[cfg(windows)]
+    let webview = Command::new("reg")
+        .args(["query", r"HKLM\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}", "/v", "pv"])
+        .output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+    #[cfg(not(windows))]
+    let webview = String::new();
+    let info = format!(
+        "version: {}\nos: {} {}\ndata: {}\nwebview2: {}\nengines: {}\n",
+        app.package_info().version, std::env::consts::OS, std::env::consts::ARCH,
+        state.dirs.root.display(), webview.replace('\n', " "),
+        serde_json::to_string(&engines::discover(Some(&state.dirs.root))).unwrap_or_default(),
+    );
+    zip_put(&mut z, "info.txt", info.as_bytes(), opt)?;
+    if let Ok(s) = fs::read(state.dirs.settings()) { zip_put(&mut z, "settings.json", &s, opt)?; }
+    let mut hist = read_list::<HistEvent>(&state.dirs.history());
+    if hist.len() > 200 { hist.drain(..hist.len() - 200); }
+    zip_put(&mut z, "history.json", serde_json::to_string_pretty(&hist).unwrap_or_default().as_bytes(), opt)?;
+    if let Ok(entries) = fs::read_dir(state.dirs.logs()) {
+        for entry in entries.flatten().take(20) {
+            let p = entry.path();
+            if p.extension().and_then(|e| e.to_str()) != Some("log") { continue; }
+            if let Ok(text) = fs::read_to_string(&p) {
+                let lines: Vec<&str> = text.lines().collect();
+                let tail = lines[lines.len().saturating_sub(300)..].join("\n");
+                zip_put(&mut z, &format!("logs/{}", entry.file_name().to_string_lossy()), tail.as_bytes(), opt)?;
+            }
+        }
+    }
+    for name in ["startup.log", "panic.log"] {
+        if let Ok(text) = fs::read_to_string(dir.join(name)) { zip_put(&mut z, name, text.as_bytes(), opt)?; }
+    }
+    z.finish().map_err(|e| e.to_string())?;
+    Ok(path.display().to_string())
 }
 
 /* ------------- templates ------------- */

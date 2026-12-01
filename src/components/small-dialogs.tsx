@@ -3,7 +3,7 @@
  * move to folder, save as template, launch password and about.
  */
 import * as React from "react";
-import { LuCheck, LuFolder } from "react-icons/lu";
+import { LuCheck, LuDownload, LuFolder } from "react-icons/lu";
 import { AppLogo } from "@/components/icons/app-logo";
 import { LoadingButton } from "@/components/loading-button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -19,6 +19,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RippleButton } from "@/components/ui/ripple";
 import { useTranslation } from "@/i18n";
+import { api } from "@/lib/api";
+import { showErrorToast, showSuccessToast } from "@/lib/toast-utils";
 import { cn } from "@/lib/utils";
 import type { Folder, Profile } from "@/types";
 
@@ -281,6 +283,18 @@ export function AboutDialog({
   onClose: () => void;
   info: { version: string; dataDir: string } | null;
 }) {
+  const [busy, setBusy] = React.useState(false);
+  const exportDiagnostics = async () => {
+    setBusy(true);
+    try {
+      const path = await api.exportDiagnostics();
+      showSuccessToast(`Diagnostics saved: ${path}`);
+    } catch (error) {
+      showErrorToast(String(error));
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-sm">
@@ -295,6 +309,10 @@ export function AboutDialog({
           <p className="w-full truncate rounded-lg bg-foreground/5 px-3 py-2 font-mono text-[11px] text-muted-foreground" title={info?.dataDir}>
             {info?.dataDir ?? "—"}
           </p>
+          <RippleButton variant="outline" size="sm" className="w-full gap-2" disabled={busy} onClick={() => void exportDiagnostics()}>
+            <LuDownload className="size-4" />
+            {busy ? "Bundling…" : "Export diagnostics"}
+          </RippleButton>
           <p className="text-xs text-muted-foreground">
             AGPL-3.0. Interface based on Donut Browser.
           </p>

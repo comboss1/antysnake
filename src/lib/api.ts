@@ -104,4 +104,5 @@ export const api = {
   importProfiles: (source: "dolphin" | "octo" | "generic", file: string, dryRun = false) =>
     call<ImportSummary>("profiles_import", { source, file, dryRun }),
   appInfo: () => call<{ version: string; dataDir: string }>("app_info"),
+  exportDiagnostics: () => call<string>("app_diagnostics"),
 };

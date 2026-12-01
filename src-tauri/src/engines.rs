@@ -423,7 +423,10 @@ mod win {
         pub fn GetExitCodeProcess(handle: isize, code: *mut u32) -> i32;
         pub fn OpenProcess(access: u32, inherit: i32, pid: u32) -> isize;
         pub fn GetApplicationUserModelId(handle: isize, len: *mut u32, buf: *mut u16) -> i32;
+        pub fn GetCurrentProcess() -> isize;
+        pub fn DuplicateHandle(src: isize, src_handle: isize, dst: isize, out: *mut isize, access: u32, inherit: i32, options: u32) -> i32;
     }
+    pub const DUPLICATE_SAME_ACCESS: u32 = 0x0000_0002;
     #[link(name = "user32")]
     extern "system" {
         pub fn EnumWindows(cb: unsafe extern "system" fn(isize, isize) -> i32, param: isize) -> i32;
@@ -751,6 +754,21 @@ pub fn title_windows(_pids: &[u32], _prefix: &str, _brand: &str) -> usize { 0 }
 pub fn spawn_browser_taskbar(exe: &Path, args: &[OsString], _data_dir: &Path, _profile_id: &str, log_path: &Path) -> Result<Launched, String> {
     let child = spawn_browser(exe, args, log_path)?;
     Ok(Launched { pid: child.id(), handle: child.id() as isize })
+}
+
+/// Last-resort direct spawn (no taskbar grouping) used when the shortcut path fails.
+#[cfg(windows)]
+pub fn spawn_browser_plain(exe: &Path, args: &[OsString], log_path: &Path) -> Result<Launched, String> {
+    use std::os::windows::io::AsRawHandle;
+    let child = spawn_browser(exe, args, log_path)?;
+    let pid = child.id();
+    let mut handle: isize = 0;
+    let ok = unsafe {
+        win::DuplicateHandle(win::GetCurrentProcess(), child.as_raw_handle() as isize,
+            win::GetCurrentProcess(), &mut handle, 0, 0, win::DUPLICATE_SAME_ACCESS)
+    };
+    if ok == 0 { return Err("could not duplicate the browser process handle".into()); }
+    Ok(Launched { pid, handle })
 }
 
 #[cfg(windows)]
