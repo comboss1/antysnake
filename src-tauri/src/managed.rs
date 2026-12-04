@@ -345,7 +345,7 @@ fn download(root: &Path, recipe: &Recipe, progress: &mut dyn FnMut(u64, u64)) ->
     let total = response.content_length().unwrap_or(recipe.bytes);
     let mut file = fs::File::create(&part).map_err(|e| format!("could not write download: {e}"))?;
     let mut hasher = Sha256::new();
-    let (mut got, mut last) = (0u64, Instant::now() - Duration::from_secs(1));
+    let (mut got, mut last) = (0u64, Instant::now().checked_sub(Duration::from_secs(1)).unwrap_or_else(Instant::now));
     let mut buf = [0u8; 128 * 1024];
     loop {
         let read = response.read(&mut buf).map_err(|e| format!("download failed: {e}"))?;

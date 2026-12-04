@@ -44,6 +44,13 @@ pub struct AppState {
     /// profile id -> resource monitor counters (reset on start / stop)
     pub res: Mutex<HashMap<String, resources::Track>>,
 }
+
+/// `Instant` this far in the past, without panicking when the machine booted more recently.
+fn ago(secs: u64) -> Instant {
+    let now = Instant::now();
+    now.checked_sub(Duration::from_secs(secs)).unwrap_or(now)
+}
+
 impl AppState {
     pub fn new(root: std::path::PathBuf) -> Self {
         Self {
@@ -57,7 +64,7 @@ impl AppState {
             notifs: Mutex::new(Vec::new()),
             settings: Mutex::new(Settings::default()),
             watchdog: Mutex::new(fresh_watchdog(&Settings::default())),
-            last_repin: Mutex::new(Instant::now() - Duration::from_secs(600)),
+            last_repin: Mutex::new(ago(600)),
             relays: Mutex::new(None),
             res: Mutex::new(HashMap::new()),
         }
@@ -837,7 +844,7 @@ fn reset_all(state: &AppState) -> Result<(), String> {
     state.res.lock().unwrap().clear();
     notifs.clear();
     *state.watchdog.lock().unwrap() = fresh_watchdog(&settings);
-    *state.last_repin.lock().unwrap() = Instant::now() - Duration::from_secs(600);
+    *state.last_repin.lock().unwrap() = ago(600);
     *state.settings.lock().unwrap() = settings;
     Ok(())
 }
