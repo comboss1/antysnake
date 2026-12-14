@@ -15,7 +15,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum ArchiveKind { Zip, Exe, TarXz }
+pub enum ArchiveKind { Zip, Exe, #[allow(dead_code)] TarXz }
 
 pub struct Recipe {
     pub engine: &'static str,

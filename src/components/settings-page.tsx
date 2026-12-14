@@ -14,6 +14,7 @@ import {
   LuMoon,
   LuPalette,
   LuPlay,
+  LuPlug,
   LuPower,
   LuRefreshCw,
   LuSearch,
@@ -26,6 +27,7 @@ import {
 import { SiMullvad } from "react-icons/si";
 import { ImportPanel } from "@/components/settings/import-panel";
 import { ManagedEngines } from "@/components/settings/managed-engines";
+import { McpSettings } from "@/components/settings/mcp-settings";
 import { RelayPicker } from "@/components/settings/relay-picker";
 import { UpdateRow } from "@/components/settings/update-row";
 import {
@@ -112,6 +114,7 @@ const SECTIONS = [
   { id: "launching", title: "Launching", icon: <LuPlay />, search: "launch one profile at a time concurrent" },
   { id: "resources", title: "Resources", icon: <LuGauge />, search: "resources ram memory cpu network bandwidth limit cap throttle" },
   { id: "engines", title: "Engines", icon: <LuHardDriveDownload />, search: "engines browser download repair managed version" },
+  { id: "mcp", title: "MCP", icon: <LuPlug />, search: "mcp server json rpc token port api control" },
   { id: "security", title: "Security", icon: <LuLock />, search: "security encrypt encryption password disk dpapi at rest" },
   { id: "watchdog", title: "VPN watchdog", icon: <LuMapPin />, search: "watchdog vpn exit repin relay mullvad generic provider" },
   { id: "import", title: "Import", icon: <LuImport />, search: "import dolphin octo csv json migrate" },
@@ -407,6 +410,12 @@ export function SettingsPage({
                   onCheckedChange={(checked) => void set("encrypt_profiles", checked)}
                 />
               </SettingRow>
+            </SettingsCard>
+          </SettingsSection>
+
+          <SettingsSection {...sectionProps("mcp")}>
+            <SettingsCard>
+              <McpSettings />
             </SettingsCard>
           </SettingsSection>
 

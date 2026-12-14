@@ -155,6 +155,18 @@ export interface Settings {
   encrypt_profiles: boolean;
   watchdog_expected_city: string;
   watchdog_pin: string;
+  mcp_enabled: boolean;
+  mcp_port: number;
+  mcp_token: string;
+}
+
+export interface McpStatus {
+  enabled: boolean;
+  running: boolean;
+  port: number;
+  endpoint: string;
+  token: string;
+  lastError: string;
 }
 
 export interface NotificationItem {

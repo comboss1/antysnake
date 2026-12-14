@@ -194,7 +194,7 @@ pub fn exe_for(engine: &str, custom_exe: &str) -> Result<PathBuf, String> { syst
 /// availability stays true even before the first download, and `path` only exists once provisioned.
 pub fn discover(root: Option<&Path>) -> Vec<EngineInfo> {
     ENGINES.iter().map(|(id, lbl, fam, _)| {
-        let managed = cfg!(any(windows, target_os = "linux")) && *id != "custom";
+        let managed = cfg!(any(windows, target_os = "linux")) && crate::managed::MANAGED_ENGINES.contains(id);
         let path = if managed {
             root.and_then(|root| crate::managed::installed_exe(root, id))
         } else if *id == "custom" {

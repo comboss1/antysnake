@@ -135,13 +135,19 @@ pub struct Settings {
     #[serde(alias = "netKbps")] pub net_kbps: i64,
     /// profiles.json is written as an AES-256-GCM envelope (see vault.rs).
     #[serde(alias = "encryptProfiles")] pub encrypt_profiles: bool,
+    #[serde(alias = "mcpEnabled")] pub mcp_enabled: bool,
+    #[serde(default = "mcp_port", alias = "mcpPort")] pub mcp_port: u16,
+    /// 64 hex chars; empty until MCP is first enabled.
+    #[serde(default, alias = "mcpToken")] pub mcp_token: String,
 }
+fn mcp_port() -> u16 { 28772 }
 impl Default for Settings {
     fn default() -> Self {
         Self {
             watchdog_check: true, watchdog_auto_repin_relay: false, watchdog_auto_repin_proxy: false,
             one_profile_at_a_time: false, theme: dark(), vpn_provider: off_s(),
             watchdog_expected_city: new_york(), watchdog_pin: ny_pin(), ram_cap_mb: 0, cpu_cap_pct: 0, net_kbps: 0, encrypt_profiles: false,
+            mcp_enabled: false, mcp_port: mcp_port(), mcp_token: String::new(),
         }
     }
 }

@@ -43,6 +43,7 @@ pub struct AppState {
     pub relays: Mutex<Option<(Instant, Vec<Relay>)>>,
     /// profile id -> resource monitor counters (reset on start / stop)
     pub res: Mutex<HashMap<String, resources::Track>>,
+    pub mcp: Mutex<crate::mcp::McpRuntime>,
 }
 
 /// `Instant` this far in the past, without panicking when the machine booted more recently.
@@ -67,6 +68,7 @@ impl AppState {
             last_repin: Mutex::new(ago(600)),
             relays: Mutex::new(None),
             res: Mutex::new(HashMap::new()),
+            mcp: Mutex::new(crate::mcp::McpRuntime::default()),
         }
     }
     pub fn g(&self) -> MutexGuard<'_, ()> { self.lock.lock().unwrap() }
@@ -1186,8 +1188,42 @@ pub fn folders_delete(state: State<'_, AppState>, id: String) -> Result<Value, S
 pub fn settings_get(state: State<'_, AppState>) -> Settings { state.settings.lock().unwrap().clone() }
 
 #[tauri::command]
-pub fn settings_set(state: State<'_, AppState>, key: String, value: Value) -> Result<Settings, String> {
-    apply_setting(&state, &key, value)
+pub fn settings_set(app: AppHandle, state: State<'_, AppState>, key: String, value: Value) -> Result<Settings, String> {
+    let s = apply_setting(&state, &key, value)?;
+    match key.as_str() {
+        "mcp_enabled" => {
+            if s.mcp_enabled {
+                crate::mcp::ensure_token(&state)?;
+                crate::mcp::start(&app)?;
+            } else {
+                crate::mcp::stop(&app);
+            }
+        }
+        "mcp_port" if s.mcp_enabled => crate::mcp::start(&app)?,
+        _ => {}
+    }
+    Ok(s)
+}
+
+#[tauri::command]
+pub fn mcp_status(app: AppHandle, state: State<'_, AppState>) -> Value {
+    let s = state.settings.lock().unwrap();
+    let last = state.mcp.lock().unwrap().last_error.clone();
+    serde_json::json!({
+        "enabled": s.mcp_enabled,
+        "running": crate::mcp::running(&app),
+        "port": s.mcp_port,
+        "endpoint": format!("http://127.0.0.1:{}/mcp", s.mcp_port),
+        "token": s.mcp_token,
+        "lastError": last,
+    })
+}
+
+#[tauri::command]
+pub fn mcp_regenerate_token(state: State<'_, AppState>) -> Result<Value, String> {
+    let token = crate::mcp::new_token();
+    apply_setting(&state, "mcp_token", Value::String(token.clone()))?;
+    Ok(serde_json::json!({"ok": true, "token": token}))
 }
 
 /// Validate, persist (atomic write) and publish one setting.
@@ -1252,6 +1288,27 @@ fn apply_setting(state: &AppState, key: &str, value: Value) -> Result<Settings, 
             let changed = next.encrypt_profiles != b;
             next.encrypt_profiles = b;
             changed.then(|| format!("profile encryption at rest: {}", if b { "on" } else { "off" }))
+        }
+        "mcp_enabled" => {
+            let b = value.as_bool().ok_or("mcp_enabled must be true/false")?;
+            let changed = next.mcp_enabled != b;
+            next.mcp_enabled = b;
+            changed.then(|| format!("MCP server: {}", if b { "on" } else { "off" }))
+        }
+        "mcp_port" => {
+            let n = value.as_u64().filter(|n| crate::mcp::port_ok(*n as i64)).ok_or("mcp_port must be 1024-65535")?;
+            let changed = next.mcp_port as u64 != n;
+            next.mcp_port = n as u16;
+            changed.then(|| format!("MCP port: {n}"))
+        }
+        "mcp_token" => {
+            let t = value.as_str().ok_or("mcp_token must be text")?;
+            if !t.is_empty() && (t.len() != 64 || !t.bytes().all(|c| c.is_ascii_hexdigit())) {
+                return Err("mcp_token must be 64 hex characters".into());
+            }
+            let changed = next.mcp_token != t;
+            next.mcp_token = t.to_string();
+            changed.then(|| "MCP token rotated".to_string())
         }
         _ => return Err("unknown setting".into()),
     };

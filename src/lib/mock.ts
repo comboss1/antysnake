@@ -61,6 +61,7 @@ let settings: Settings = {
   watchdog_check: true, watchdog_auto_repin_relay: false, watchdog_auto_repin_proxy: false, one_profile_at_a_time: false, theme: "dark", vpn_provider: "off",
   ram_cap_mb: 0, cpu_cap_pct: 0, net_kbps: 0, encrypt_profiles: false,
   watchdog_expected_city: "New York", watchdog_pin: "us-nyc-wg-003",
+  mcp_enabled: false, mcp_port: 28772, mcp_token: "a".repeat(64),
 };
 const engines: EngineInfo[] = [
   { id: "mullvad", label: "Mullvad Browser (managed)", family: "firefox", available: true, managed: true, provisioned: true, version: "16.0.3", sizeBytes: 283_000_000, path: "C:/Users/skatr/AppData/Roaming/com.antysnake.app/engines/mullvad/16.0.3/mullvadbrowser.exe" },
@@ -151,6 +152,8 @@ export const mock = {
       case "folders_create": { const f = { ...a.data, id: Math.random().toString(36).slice(2, 10) } as Folder; folders = [...folders, f]; return f as R; }
       case "folders_delete": folders = folders.filter((f) => f.id !== a.id); return { ok: true } as R;
       case "settings_get": return settings as R;
+      case "mcp_status": return { enabled: settings.mcp_enabled, running: settings.mcp_enabled, port: settings.mcp_port, endpoint: `http://127.0.0.1:${settings.mcp_port}/mcp`, token: settings.mcp_token, lastError: "" } as R;
+      case "mcp_regenerate_token": settings.mcp_token = Math.random().toString(16).slice(2).padEnd(64, "0").slice(0, 64); return { ok: true, token: settings.mcp_token } as R;
       case "settings_set": settings = { ...settings, [a.key]: a.value }; return settings as R;
       case "clear_everything": profiles = []; proxies = []; folders = []; trash = []; templates = []; notifications = []; return { ok: true } as R;
       case "watchdog_state": return { provider: settings.vpn_provider, ip: "23.162.8.125", city: "New York, NY", healthy: true, stale: false, mismatch: false, expected: settings.watchdog_expected_city, autoRepin: settings.watchdog_auto_repin_relay, autoRepinProxy: settings.watchdog_auto_repin_proxy, check: settings.watchdog_check, lastRepin: "28.11 18:57" } as R;

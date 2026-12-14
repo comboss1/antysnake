@@ -46,6 +46,7 @@ AntySnake runs isolated browser profiles as real, separate browsers — a differ
 - Bulk create, bulk edit, mass launch and stop
 - Per-profile and global RAM / CPU / bandwidth caps
 - Cookie and localStorage export/import
+- Local MCP server for external clients (Settings → MCP; bearer token, loopback only)
 - Template capture for repeatable setups
 - History of every launch, check and change
 - Remote/RDP helper for boxes without a local browser
@@ -66,8 +67,7 @@ The VPN side is opt-in and passive by design.
 
 ### Engines
 
-- Mullvad Browser (stock hardening)
-- Camoufox (native anti-fingerprint layer)
+- Mullvad Browser, Camoufox, Chrome, Chromium, Brave and Firefox (app-owned, pinned builds)
 - Any custom Chromium/Firefox-compatible binary
 - Chromium-family profiles start through their own proxy switch
 - Firefox-family profiles receive a generated `user.js`
@@ -85,7 +85,7 @@ Grab the installer or the portable zip from **[Releases](https://github.com/comb
 
 The zip needs no installer — unpack, keep the folder, run the exe.
 
-<sub>Windows 10/11 · x64 · browsers are installed separately and picked per profile</sub>
+<sub>Windows 10/11 · x64 · browsers are self-provisioned per engine</sub>
 
 </div>
 

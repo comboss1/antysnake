@@ -15,6 +15,7 @@
 - Automated passkey/WebAuthn smoke test against the managed Mullvad build (headless profile + local page checking `PublicKeyCredential` / UVPAA).
 
 ## Platform polish
+- MCP: token rests in plaintext `settings.json` (consider DPAPI); add streamable-HTTP session teardown if a client needs it.
 - macOS: Keychain-backed RDP passwords, menu-bar/dock behaviour, notarisation pipeline.
 
 ## Housekeeping

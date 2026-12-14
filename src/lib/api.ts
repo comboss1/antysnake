@@ -79,6 +79,8 @@ export const api = {
   importArchive: (file: string, dir?: string) => call<Profile>("archive_import", { file, dir }),
 
   settings: () => call<Settings>("settings_get"),
+  mcpStatus: () => call<import("../types").McpStatus>("mcp_status"),
+  regenerateMcpToken: () => call<{ ok: boolean; token: string }>("mcp_regenerate_token"),
   clearEverything: () => call<{ ok: boolean }>("clear_everything"),
   setSetting: <K extends keyof Settings>(key: K, value: Settings[K]) => call<Settings>("settings_set", { key, value }),
 

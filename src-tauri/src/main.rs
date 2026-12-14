@@ -5,6 +5,7 @@ mod engines;
 mod import;
 mod library;
 mod managed;
+mod mcp;
 mod model;
 mod prefs;
 mod rdp;
@@ -88,6 +89,14 @@ fn main() {
                 }
             };
             app.manage(state);
+            {
+                let st = app.state::<AppState>();
+                if st.settings.lock().unwrap().mcp_enabled {
+                    if let Err(e) = mcp::ensure_token(&st).and_then(|_| mcp::start(app.handle())) {
+                        st.mcp.lock().unwrap().last_error = e;
+                    }
+                }
+            }
             if let Some((how, old)) = migrated { commands::note_migration(app.handle(), how, &old); }
             commands::spawn_watchdog(app.handle().clone());
             commands::spawn_resource_monitor(app.handle().clone());
@@ -123,6 +132,8 @@ fn main() {
             commands::folders_delete,
             commands::settings_get,
             commands::settings_set,
+            commands::mcp_status,
+            commands::mcp_regenerate_token,
             commands::clear_everything,
             commands::watchdog_state,
             commands::watchdog_repin,
