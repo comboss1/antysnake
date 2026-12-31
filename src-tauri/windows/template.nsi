@@ -500,7 +500,7 @@ FunctionEnd
 !insertmacro MUI_LANGUAGE "English"
 LangString choowHowToInstall 0 ""
 !insertmacro MUI_RESERVEFILE_LANGDLL
-  !include "G:\Opencode_Projects\why is crypto.com blocking me\antysnake\src-tauri\target\release\nsis\x64\English.nsh"
+  !include "__NSIS_LANG__"
 
 Function .onInit
   ${GetOptions} $CMDLINE "/P" $PassiveMode

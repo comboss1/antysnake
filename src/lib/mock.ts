@@ -64,7 +64,7 @@ let settings: Settings = {
   mcp_enabled: false, mcp_port: 28772, mcp_token: "a".repeat(64),
 };
 const engines: EngineInfo[] = [
-  { id: "mullvad", label: "Mullvad Browser (managed)", family: "firefox", available: true, managed: true, provisioned: true, version: "16.0.3", sizeBytes: 283_000_000, path: "C:/Users/skatr/AppData/Roaming/com.antysnake.app/engines/mullvad/16.0.3/mullvadbrowser.exe" },
+  { id: "mullvad", label: "Mullvad Browser (managed)", family: "firefox", available: true, managed: true, provisioned: true, version: "16.0.3", sizeBytes: 283_000_000, path: "C:/Users/you/AppData/Roaming/com.antysnake.app/engines/mullvad/16.0.3/mullvadbrowser.exe" },
   { id: "camoufox", label: "Camoufox (managed, spoofed)", family: "firefox", available: true, managed: true, provisioned: false, version: "159.0-beta.43", sizeBytes: 0 },
   { id: "chrome", label: "Google Chrome (managed)", family: "chromium", available: true, managed: true, provisioned: true, version: "158.0.8127.88", sizeBytes: 531_000_000 },
   { id: "chromium", label: "Chromium (managed)", family: "chromium", available: true, managed: true, provisioned: false, version: "r1758218", sizeBytes: 0 },
