@@ -60,6 +60,7 @@ fn main() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .setup(|app| {
+            managed::validate_manifest()?;
             let root = app.path().app_data_dir()?;
             let legacy = root.parent().map(|p| p.join(store::LEGACY_ID));
             let migrated = match &legacy {
@@ -69,7 +70,8 @@ fn main() {
                 },
                 None => None,
             };
-            let state = AppState::new(root);
+            let mut state = AppState::new(root);
+            state.resources = app.path().resource_dir().unwrap_or_default();
             state.dirs.ensure()?;
             *state.settings.lock().unwrap() = store::read_json(&state.dirs.settings());
             rdp::sweep_tmp(&state.dirs.rdp_tmp(), None);
@@ -144,6 +146,7 @@ fn main() {
             commands::app_diagnostics,
             commands::engines_list,
             commands::engines_provision,
+            commands::engines_import_pack,
             commands::relays_list,
             commands::rdp_list,
             commands::rdp_create,

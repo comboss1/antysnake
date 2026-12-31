@@ -22,6 +22,10 @@ jobs:
         with:
           workspaces: src-tauri
       - run: npm ci
+      - name: Stage lite engine archives
+        run: |
+          node scripts/engine-pack.mjs --stage=lite
+          node scripts/prepare-installer.mjs
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -32,9 +36,24 @@ jobs:
           releaseName: ${{ github.ref_name }}
           releaseDraft: false
           includeUpdaterJson: true
+      - name: Stage Camoufox add-on installer
+        run: |
+          node scripts/engine-pack.mjs --stage=addon
+          node scripts/prepare-installer.mjs --addon
+      - name: Build Camoufox add-on installer
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: npx tauri build --bundles nsis
       - name: Package
         shell: pwsh
-        run: Compress-Archive -Path src-tauri/target/release/antysnake.exe, LICENSE -DestinationPath antysnake-${{ github.ref_name }}-windows-x64.zip
+        run: |
+          Compress-Archive -Path src-tauri/target/release/antysnake.exe, LICENSE -DestinationPath antysnake-${{ github.ref_name }}-windows-x64.zip
+          $ver = (Get-Content src-tauri/tauri.conf.json | ConvertFrom-Json).version
+          Get-ChildItem "src-tauri/target/release/bundle/nsis/AntySnake_${ver}_x64-setup.exe*" | ForEach-Object {
+            $name = $_.Name -replace '_x64-setup', '_x64-full-addon-setup'
+            Copy-Item $_.FullName (Join-Path $_.DirectoryName $name) -Force
+          }
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
@@ -42,3 +61,21 @@ jobs:
           draft: false
           files: |
             antysnake-${{ github.ref_name }}-windows-x64.zip
+            src-tauri/target/release/bundle/nsis/AntySnake_*_x64-full-addon-setup.exe*
+
+  pack-engines:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/engine-pack.mjs
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: ${{ github.ref_name }}
+          draft: false
+          files: |
+            packs/engine-*.zip

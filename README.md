@@ -85,6 +85,8 @@ Grab the installer or the portable zip from **[Releases](https://github.com/comb
 
 The zip needs no installer — unpack, keep the folder, run the exe.
 
+Offline engine packs are attached to every release for networks that block browser downloads (Settings → Engines → Import offline pack).
+
 <sub>Windows 10/11 · x64 · browsers are self-provisioned per engine</sub>
 
 </div>

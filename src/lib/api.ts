@@ -95,6 +95,7 @@ export const api = {
 
   engines: () => call<EngineInfo[]>("engines_list"),
   provisionEngine: (engine: Engine) => call<EngineInfo>("engines_provision", { engine }),
+  importEnginePack: (path: string) => call<{ imported: number; skipped: number; errors: string[] }>("engines_import_pack", { path }),
 
   rdp: () => call<RdpServer[]>("rdp_list"),
   createRdp: (data: Partial<RdpServer> & { password?: string }) => call<RdpServer>("rdp_create", { data }),

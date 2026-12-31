@@ -18,3 +18,8 @@ desktop.ini
 .vscode/
 .idea/
 release/
+packs/
+.engine-pack-staging/
+src-tauri/engine-stage/
+src-tauri/windows/engine-stage.nsh
+src-tauri/windows/rendered-installer.nsi

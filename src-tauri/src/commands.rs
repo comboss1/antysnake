@@ -27,6 +27,8 @@ pub struct RunTrack {
 
 pub struct AppState {
     pub dirs: Dirs,
+    /// Tauri resource dir (bundled offline engine packs live under `engines/`).
+    pub resources: PathBuf,
     pub lock: Mutex<()>,
     /// Reject background work started before the last reset. Read and update under the store lock.
     reset_epoch: AtomicU64,
@@ -56,6 +58,7 @@ impl AppState {
     pub fn new(root: std::path::PathBuf) -> Self {
         Self {
             dirs: Dirs { root },
+            resources: PathBuf::new(),
             lock: Mutex::new(()),
             reset_epoch: AtomicU64::new(0),
             running: Mutex::new(HashMap::new()),
@@ -650,7 +653,7 @@ fn launch(app: &AppHandle, state: &AppState, prof: &Profile) -> Result<(String, 
         if crate::managed::installed_exe(&state.dirs.root, &prof.engine).is_none() {
             notify(app, "info", &format!("Downloading {}", engines::label(&prof.engine)), &format!("One-time {} MB app-owned download, verified by SHA-256", recipe.bytes / 1024 / 1024));
         }
-        match crate::managed::provision(&state.dirs.root, &prof.engine, |got, total| {
+        match crate::managed::provision(&state.dirs.root, &state.resources, &prof.engine, |got, total| {
             let _ = app.emit("engine-provision", serde_json::json!({"engine": prof.engine, "version": recipe.version, "downloaded": got, "total": total}));
         }) {
             Ok(exe) => (exe, None),
@@ -2208,7 +2211,7 @@ pub fn engines_provision(app: AppHandle, state: State<'_, AppState>, engine: Str
     if crate::managed::installed_exe(&state.dirs.root, &engine).is_none() {
         notify(&app, "info", &format!("Downloading {}", engines::label(&engine)), &format!("One-time {} MB app-owned download, verified by SHA-256", recipe.bytes / 1024 / 1024));
     }
-    let result = crate::managed::provision(&state.dirs.root, &engine, |got, total| {
+    let result = crate::managed::provision(&state.dirs.root, &state.resources, &engine, |got, total| {
         let _ = app.emit("engine-provision", serde_json::json!({"engine": engine, "version": recipe.version, "downloaded": got, "total": total}));
     });
     match result {
@@ -2222,6 +2225,17 @@ pub fn engines_provision(app: AppHandle, state: State<'_, AppState>, engine: Str
             Err(e)
         }
     }
+}
+
+#[tauri::command(async)]
+pub fn engines_import_pack(app: AppHandle, state: State<'_, AppState>, path: String) -> Result<Value, String> {
+    let result = crate::managed::import_pack(&state.dirs.root, Path::new(&path))?;
+    let imported = result.get("imported").and_then(Value::as_u64).unwrap_or(0);
+    let skipped = result.get("skipped").and_then(Value::as_u64).unwrap_or(0);
+    let detail = format!("offline pack: {imported} imported, {skipped} skipped");
+    hist(&state, "engine-pack", None, &detail);
+    notify(&app, if imported > 0 { "info" } else { "warn" }, "Offline engine pack processed", &detail);
+    Ok(result)
 }
 
 /// Startup-only sweep of superseded managed builds and crash leftovers.

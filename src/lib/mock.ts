@@ -163,6 +163,7 @@ export const mock = {
         if (engine) { engine.provisioned = true; engine.sizeBytes = engine.sizeBytes || 420_000_000; }
         return JSON.parse(JSON.stringify(engine)) as R;
       }
+      case "engines_import_pack": return { imported: 2, skipped: 1, errors: ["homepages/old.zip: not the pinned version"] } as R;
       case "relays_list": return JSON.parse(JSON.stringify(relays)) as R;
       case "profiles_import": {
         const file = String(a.file ?? "");

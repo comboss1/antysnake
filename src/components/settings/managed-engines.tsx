@@ -1,5 +1,7 @@
 import * as React from "react";
-import { LuDownload, LuWrench } from "react-icons/lu";
+import { LuDownload, LuFileArchive, LuWrench } from "react-icons/lu";
+import { open } from "@tauri-apps/plugin-dialog";
+import { inShell } from "@/components/window-drag-area";
 import { EngineIcon } from "@/components/icons/engine-icon";
 import { SettingRow } from "@/components/settings/settings-primitives";
 import { Button } from "@/components/ui/button";
@@ -42,9 +44,34 @@ export function ManagedEngines() {
     }
   };
 
+  const importPack = async () => {
+    let file = "pack.zip";
+    if (inShell()) {
+      const picked = await open({ multiple: false, filters: [{ name: "Offline engine pack", extensions: ["zip"] }] });
+      if (!picked || Array.isArray(picked)) return;
+      file = picked;
+    }
+    setBusy("custom");
+    try {
+      const result = await api.importEnginePack(file);
+      showSuccessToast("Offline pack processed", { description: `${result.imported} imported, ${result.skipped} skipped` });
+      if (result.errors.length) showErrorToast("Some pack entries were skipped", { description: result.errors.slice(0, 3).join(" · ") });
+      refresh();
+    } catch (cause) {
+      showErrorToast("Pack import failed", { description: errorText(cause) });
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const engines = (list ?? []).filter((engine) => engine.managed);
   return (
     <>
+      <SettingRow label="Offline engine pack" description="Import a release pack zip when direct downloads are blocked.">
+        <Button variant="soft" size="sm" disabled={busy !== null} onClick={() => void importPack()}>
+          <LuFileArchive className="size-3.5" /> Import offline pack…
+        </Button>
+      </SettingRow>
       {engines.map((engine) => {
         const pct = progress?.engine === engine.id ? progress.pct : null;
         return (

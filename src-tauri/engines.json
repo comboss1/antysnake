@@ -1,0 +1,197 @@
+{
+  "schema": 1,
+  "engines": {
+    "mullvad": {
+      "platforms": {
+        "windows": {
+          "version": "16.0.3",
+          "urls": [
+            "https://cdn.mullvad.net/browser/16.0.3/mullvad-browser-windows-x86_64-16.0.3.exe",
+            "https://github.com/mullvad/mullvad-browser/releases/download/16.0.3/mullvad-browser-windows-x86_64-16.0.3.exe"
+          ],
+          "sha256": "22d99048713e00ca8d5094feade7363f7c7653b131424df7149f419dc87ca530",
+          "bytes": 110171352,
+          "kind": "exe",
+          "archive": "mullvad-browser-windows-x86_64-16.0.3.exe",
+          "exe_rel": "mullvadbrowser.exe",
+          "defaults_dir": "",
+          "duplicate": "Browser"
+        },
+        "linux": {
+          "version": "16.0.3",
+          "urls": [
+            "https://cdn.mullvad.net/browser/16.0.3/mullvad-browser-linux-x86_64-16.0.3.tar.xz",
+            "https://github.com/mullvad/mullvad-browser/releases/download/16.0.3/mullvad-browser-linux-x86_64-16.0.3.tar.xz"
+          ],
+          "sha256": "73deadb98edae3ca88d6607681bd904e9cba61efd429386970e2ee5749f86bed",
+          "bytes": 0,
+          "kind": "tarxz",
+          "archive": "mullvad-browser-linux-x86_64-16.0.3.tar.xz",
+          "exe_rel": "mullvad-browser/Browser/mullvadbrowser",
+          "defaults_dir": "mullvad-browser/Browser",
+          "duplicate": null
+        }
+      }
+    },
+    "chrome": {
+      "platforms": {
+        "windows": {
+          "version": "158.0.8127.88",
+          "urls": [
+            "https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.88/win64/chrome-win64.zip",
+            "https://edgedl.me.gvt1.com/edgedl/chrome-for-testing/158.0.8127.88/win64/chrome-win64.zip",
+            "https://dl.google.com/chrome-for-testing/158.0.8127.88/win64/chrome-win64.zip"
+          ],
+          "sha256": "fda73ca9ffc7f02c5c85165cb472152540a76a7cecd8ec11314ea781e4454109",
+          "bytes": 214931627,
+          "kind": "zip",
+          "archive": "chrome-win64.zip",
+          "exe_rel": "chrome-win64/chrome.exe",
+          "defaults_dir": "chrome-win64",
+          "duplicate": null
+        },
+        "linux": {
+          "version": "158.0.8127.88",
+          "urls": [
+            "https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.88/linux64/chrome-linux64.zip",
+            "https://edgedl.me.gvt1.com/edgedl/chrome-for-testing/158.0.8127.88/linux64/chrome-linux64.zip",
+            "https://dl.google.com/chrome-for-testing/158.0.8127.88/linux64/chrome-linux64.zip"
+          ],
+          "sha256": "59e3b43f8b3aaa292238fbdcfb36a93127debd53e212510dcdc2cc8812b4b57e",
+          "bytes": 208082347,
+          "kind": "zip",
+          "archive": "chrome-linux64.zip",
+          "exe_rel": "chrome-linux64/chrome",
+          "defaults_dir": "chrome-linux64",
+          "duplicate": null
+        }
+      }
+    },
+    "chromium": {
+      "platforms": {
+        "windows": {
+          "version": "r1758218",
+          "urls": [
+            "https://storage.googleapis.com/chromium-browser-snapshots/Win_x64/1758218/chrome-win.zip",
+            "https://commondatastorage.googleapis.com/chromium-browser-snapshots/Win_x64/1758218/chrome-win.zip"
+          ],
+          "sha256": "4b859c93c2cc3a060afd2f6772a5cd67f820b2d33f88b1e1ea576874d52d1815",
+          "bytes": 491400316,
+          "kind": "zip",
+          "archive": "chrome-win.zip",
+          "exe_rel": "chrome-win/chrome.exe",
+          "defaults_dir": "chrome-win",
+          "duplicate": null
+        },
+        "linux": {
+          "version": "r1759126",
+          "urls": [
+            "https://storage.googleapis.com/chromium-browser-snapshots/Linux_x64/1759126/chrome-linux.zip",
+            "https://commondatastorage.googleapis.com/chromium-browser-snapshots/Linux_x64/1759126/chrome-linux.zip"
+          ],
+          "sha256": "171f8ed19b57006d6bc203b8e55eb4e5c3e3f9743b7879c013582803f604b557",
+          "bytes": 263553934,
+          "kind": "zip",
+          "archive": "chrome-linux.zip",
+          "exe_rel": "chrome-linux/chrome",
+          "defaults_dir": "chrome-linux",
+          "duplicate": null
+        }
+      }
+    },
+    "brave": {
+      "platforms": {
+        "windows": {
+          "version": "1.100.59",
+          "urls": [
+            "https://github.com/brave/brave-browser/releases/download/v1.100.59/brave-v1.100.59-win32-x64.zip"
+          ],
+          "sha256": "902781a8defb5331a15fdc2bdc062af00302bd90047171e7377d07208830d44e",
+          "bytes": 259444090,
+          "kind": "zip",
+          "archive": "brave-v1.100.59-win32-x64.zip",
+          "exe_rel": "brave.exe",
+          "defaults_dir": "",
+          "duplicate": null
+        },
+        "linux": {
+          "version": "1.100.59",
+          "urls": [
+            "https://github.com/brave/brave-browser/releases/download/v1.100.59/brave-browser-1.100.59-linux-amd64.zip"
+          ],
+          "sha256": "54ef4f65ba3b6fa6ed767820e005d606196fc9b78b65cc6da68cfea2eb7c0a75",
+          "bytes": 221883688,
+          "kind": "zip",
+          "archive": "brave-browser-1.100.59-linux-amd64.zip",
+          "exe_rel": "brave",
+          "defaults_dir": "",
+          "duplicate": null
+        }
+      }
+    },
+    "firefox": {
+      "platforms": {
+        "windows": {
+          "version": "161.0",
+          "urls": [
+            "https://archive.mozilla.org/pub/firefox/releases/161.0/win64/en-US/Firefox%20Setup%20161.0.exe",
+            "https://download-installer.cdn.mozilla.net/pub/firefox/releases/161.0/win64/en-US/Firefox%20Setup%20161.0.exe",
+            "https://ftp.mozilla.org/pub/firefox/releases/161.0/win64/en-US/Firefox%20Setup%20161.0.exe"
+          ],
+          "sha256": "8368757b8e39ffe0441b2489e051d0d5ffc016c246ed5634495104da0e66fa83",
+          "bytes": 96488024,
+          "kind": "exe",
+          "archive": "Firefox Setup 161.0.exe",
+          "exe_rel": "core/firefox.exe",
+          "defaults_dir": "core",
+          "duplicate": null
+        },
+        "linux": {
+          "version": "161.0",
+          "urls": [
+            "https://archive.mozilla.org/pub/firefox/releases/161.0/linux-x86_64/en-US/firefox-161.0.tar.xz",
+            "https://download-installer.cdn.mozilla.net/pub/firefox/releases/161.0/linux-x86_64/en-US/firefox-161.0.tar.xz",
+            "https://ftp.mozilla.org/pub/firefox/releases/161.0/linux-x86_64/en-US/firefox-161.0.tar.xz"
+          ],
+          "sha256": "3e9b1e5132d7b53b1ad968c7300281e90e6a0ef57d0656b1516202d686d25733",
+          "bytes": 0,
+          "kind": "tarxz",
+          "archive": "firefox-161.0.tar.xz",
+          "exe_rel": "firefox/firefox",
+          "defaults_dir": "firefox",
+          "duplicate": null
+        }
+      }
+    },
+    "camoufox": {
+      "platforms": {
+        "windows": {
+          "version": "159.0-beta.43",
+          "urls": [
+            "https://github.com/daijro/camoufox/releases/download/v159.0-beta.43/camoufox-159.0-beta.43-win.x86_64.zip"
+          ],
+          "sha256": "e9bba4a1057dec1ecb84c40d860529b67ecd18a70a3ad47ad4055522f3b092b4",
+          "bytes": 1327924520,
+          "kind": "zip",
+          "archive": "camoufox-159.0-beta.43-win.x86_64.zip",
+          "exe_rel": "camoufox.exe",
+          "defaults_dir": "",
+          "duplicate": null
+        },
+        "linux": {
+          "version": "159.0-beta.43",
+          "urls": [
+            "https://github.com/daijro/camoufox/releases/download/v159.0-beta.43/camoufox-159.0-beta.43-lin.x86_64.zip"
+          ],
+          "sha256": "9315ff337b730b697a17298b37575945036a2607b888759e900bc31f7f910cb2",
+          "bytes": 1313063487,
+          "kind": "zip",
+          "archive": "camoufox-159.0-beta.43-lin.x86_64.zip",
+          "exe_rel": "camoufox-bin",
+          "defaults_dir": "",
+          "duplicate": null
+        }
+      }
+    }
+  }
+}
