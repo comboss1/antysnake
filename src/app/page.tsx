@@ -5,6 +5,7 @@ import { DeleteConfirmationDialog } from "@/components/delete-confirmation-dialo
 import { ALL_FILTER_ID, HomeHeader } from "@/components/home-header";
 import { HistoryPage, ArchivesPage } from "@/components/history-page";
 import { LibrariesPage } from "@/components/libraries-page";
+import { LinkImportDialog } from "@/components/link-import-dialog";
 import { ProxyManagementPage } from "@/components/proxy-management-page";
 import { GroupsPage } from "@/components/groups-page";
 import { ProfileInfoDialog } from "@/components/profile-info-dialog";
@@ -18,10 +19,10 @@ import { TrashPage } from "@/components/trash-page";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { useAppData } from "@/hooks/use-app-data";
-import { api } from "@/lib/api";
-import { blankProfile, errorText, nextProfileName } from "@/lib/profile-meta";
+import { api, onEvent } from "@/lib/api";
+import { errorText } from "@/lib/profile-meta";
 import { showErrorToast, showSuccessToast } from "@/lib/toast-utils";
-import type { Profile } from "@/types";
+import type { LinkSummary, Profile } from "@/types";
 
 export default function Page() {
   const data = useAppData();
@@ -41,6 +42,11 @@ export default function Page() {
   const [quickCreating, setQuickCreating] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [appInfo, setAppInfo] = useState<{ version: string; dataDir: string } | null>(null);
+  const [linkUrl, setLinkUrl] = useState<string | null>(null);
+  const [linkPreview, setLinkPreview] = useState<LinkSummary | null>(null);
+  const [linkLoading, setLinkLoading] = useState(false);
+  const [linkAccepting, setLinkAccepting] = useState(false);
+  const [linkError, setLinkError] = useState<string | null>(null);
   const resourceGlobals = useMemo(
     () =>
       data.settings
@@ -54,6 +60,63 @@ export default function Page() {
   );
 
   useEffect(() => { void data.refreshAll(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Deep links: the cold-start URL waits in the backend until this first read; later
+  // launches arrive as `link-open` after single-instance forwards them.
+  useEffect(() => {
+    let live = true;
+    const receive = async (raw?: string | null) => {
+      if (raw) void api.linkPending(); // clear the cold-start slot for reloads
+      const url = raw ?? (await api.linkPending().catch(() => null));
+      if (!live || !url) return;
+      setLinkUrl(url);
+      setLinkPreview(null);
+      setLinkError(null);
+      setLinkLoading(true);
+      try {
+        const preview = await api.linkPreview(url);
+        if (live) setLinkPreview(preview);
+      } catch (e) {
+        if (live) setLinkError(errorText(e));
+      } finally {
+        if (live) setLinkLoading(false);
+      }
+    };
+    // Register first, then read the cold-start slot: a link arriving between mount and
+    // listener setup is either caught by the event or found in the pending slot.
+    const off = onEvent<string>("link-open", (url) => void receive(url));
+    void receive();
+    return () => {
+      live = false;
+      void off.then((fn) => fn()).catch(() => {});
+    };
+  }, []);
+
+  const closeLink = useCallback(() => {
+    if (linkAccepting) return;
+    setLinkUrl(null);
+    setLinkPreview(null);
+    setLinkError(null);
+  }, [linkAccepting]);
+
+  const acceptLink = useCallback(async () => {
+    if (!linkUrl || !linkPreview) return;
+    setLinkAccepting(true);
+    try {
+      const created = await api.linkAccept(linkUrl);
+      setLinkUrl(null);
+      setLinkPreview(null);
+      setLinkError(null);
+      await Promise.all([data.refreshProfiles(), data.refreshProxies()]);
+      setInfo(created);
+    } catch (e) {
+      const message = errorText(e);
+      setLinkError(message);
+      showErrorToast(message);
+    } finally {
+      setLinkAccepting(false);
+    }
+  }, [linkUrl, linkPreview, data]);
 
   const navigate = useCallback((next: AppPage) => {
     setPrevPage(page);
@@ -171,20 +234,31 @@ export default function Page() {
     }
   };
 
-  /** One click, no dialog: the next free "Profile N" on Mullvad Browser. */
+  /** One click, no dialog: the selected quick preset with the next free "Profile N". */
   const quickCreate = async () => {
     if (quickCreating) return;
     setQuickCreating(true);
     try {
-      const name = nextProfileName(data.profiles.map((p) => p.name));
       const folderId = group !== ALL_FILTER_ID && group !== "none" ? group : "";
-      const p = await api.createProfile({ ...blankProfile(), name, engine: "mullvad", folderId });
-      showSuccessToast(`Created “${p?.name ?? name}”`);
+      const p = await api.quickCreateProfile(undefined, folderId);
+      showSuccessToast(`Created “${p?.name ?? "profile"}”`);
       await data.refreshProfiles();
     } catch (e) {
       showErrorToast(errorText(e));
     } finally {
       setQuickCreating(false);
+    }
+  };
+
+  const saveQuickPreset = async (p: Profile) => {
+    const name = window.prompt("Quick preset name:", `${p.name} preset`);
+    if (!name) return;
+    try {
+      await api.saveQuickPreset(p.id, name);
+      await data.refreshSettings();
+      showSuccessToast("Quick preset saved");
+    } catch (e) {
+      showErrorToast(errorText(e));
     }
   };
 
@@ -214,6 +288,8 @@ export default function Page() {
     }
   };
 
+  const quickPresetName = data.settings?.quick_presets.find((p) => p.id === data.settings?.quick_preset_id)?.name ?? "Default";
+
   return (
     <div className="flex h-dvh w-full flex-col overflow-hidden bg-background text-foreground">
       <HomeHeader
@@ -223,6 +299,7 @@ export default function Page() {
           onCreateProfile={() => setCreateOpen(true)}
           onQuickCreate={() => void quickCreate()}
           quickCreating={quickCreating}
+          quickPresetName={quickPresetName}
           onHome={() => navigate("profiles")}
           searchQuery={search}
           onSearchQueryChange={setSearch}
@@ -279,6 +356,7 @@ export default function Page() {
                   onStopAll: async () => { const r = await api.stopAll(); if (r.failed) showErrorToast(`Could not stop ${r.failed}`); await data.refreshProfiles(); },
                   onOpenFolder: (p) => void api.openFolder(p.id),
                   onSaveTemplate: saveTemplate,
+                  onSaveQuickPreset: saveQuickPreset,
                 }}
               />
               </div>
@@ -392,6 +470,17 @@ export default function Page() {
         statuses={data.statuses}
         profiles={data.profiles}
         onChanged={async () => { await data.refreshMeta(); }}
+      />
+
+      <LinkImportDialog
+        isOpen={!!linkUrl}
+        url={linkUrl}
+        preview={linkPreview}
+        loading={linkLoading}
+        accepting={linkAccepting}
+        error={linkError}
+        onClose={closeLink}
+        onAccept={acceptLink}
       />
     </div>
   );

@@ -129,6 +129,7 @@ export interface ProfileTableActions {
   onStopAll: () => void;
   onOpenFolder: (profile: Profile) => void;
   onSaveTemplate: (profile: Profile) => void;
+  onSaveQuickPreset: (profile: Profile) => void;
 }
 
 /**
@@ -956,6 +957,7 @@ export function ProfilesDataTable({
         onMoveToGroup: () => actions.onMoveToFolder([menuProfile]),
         onOpenFolder: () => actions.onOpenFolder(menuProfile),
         onSaveTemplate: () => actions.onSaveTemplate(menuProfile),
+        onSaveQuickPreset: () => actions.onSaveQuickPreset(menuProfile),
         onTrash: () => actions.onTrash([menuProfile]),
       }
     : null;

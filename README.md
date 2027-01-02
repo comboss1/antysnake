@@ -37,6 +37,7 @@ AntySnake runs isolated browser profiles as real, separate browsers — a differ
 - WebRTC modes: `auto`, `disable`, `disable_udp`
 - Per-profile proxy with provider change-IP support
 - Notes, tags, folders, statuses, trash and archive import/export
+- Named quick-profile presets for the one-click Quick button
 - Optional AES-256-GCM encryption of the whole profile store
 
 </td><td width="50%" valign="top">
@@ -46,7 +47,9 @@ AntySnake runs isolated browser profiles as real, separate browsers — a differ
 - Bulk create, bulk edit, mass launch and stop
 - Per-profile and global RAM / CPU / bandwidth caps
 - Cookie and localStorage export/import
+- Deep links (`antysnake://import`) with a confirmation dialog; the same preview/accept is exposed as the `links_preview` and `links_accept` MCP tools
 - Local MCP server for external clients (Settings → MCP; bearer token, loopback only)
+- MCP quick-preset tools: list/select presets and create profiles from them
 - Template capture for repeatable setups
 - History of every launch, check and change
 - Remote/RDP helper for boxes without a local browser
@@ -74,6 +77,21 @@ The VPN side is opt-in and passive by design.
 
 </td></tr>
 </table>
+
+---
+
+<details>
+<summary><b>Inbound deep links and MCP imports</b></summary>
+
+<br />
+
+AntySnake registers the `antysnake` scheme. A link is always confirmed in-app first; nothing imports on its own, and an existing profile name gets a numeric suffix instead of being overwritten.
+
+- Inline: `antysnake://import?data=<base64url(JSON)>`, max 512 KiB decoded. JSON is `{"v":1,"profile":{…},"proxies":[…],"cookies":[…],"localStorage":[…]}`, strictly validated (unknown fields rejected).
+- Remote bundle: `antysnake://import?url=<https-zip>&sha256=<64 hex>` (optional `name` / `engine` hints). HTTPS only, 512 MiB cap, hash verified before reading. Zip holds `manifest.json` (same JSON shape) plus optional `profiledata/` files; cookies, localStorage and proxy definitions are applied like inline links.
+- MCP exposes the same path as `links_preview` and `links_accept`.
+
+</details>
 
 ---
 

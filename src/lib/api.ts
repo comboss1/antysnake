@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type {
   ArchiveItem, Engine, EngineInfo, ImportSummary, Relay, RdpServer, CookieBackup, Folder, HistoryEvent, LibKind, LibraryItem, NotificationItem,
-  Profile, ProfileTemplate, Proxy, Settings, Status, Template, TrashItem, Watchdog,
+  Profile, ProfileTemplate, Proxy, Settings, Status, Template, TrashItem, Watchdog, LinkSummary, QuickPreset,
 } from "../types";
 import { mock } from "./mock";
 
@@ -77,8 +77,18 @@ export const api = {
   archives: () => call<ArchiveItem[]>("archive_list"),
   exportArchive: (id: string, data = false) => call<ArchiveItem>("archive_export", { id, data }),
   importArchive: (file: string, dir?: string) => call<Profile>("archive_import", { file, dir }),
+  linkPreview: (url: string) => call<LinkSummary>("link_preview", { url }),
+  linkAccept: (url: string) => call<Profile>("link_accept", { url }),
+  linkPending: () => call<string | null>("link_pending"),
 
   settings: () => call<Settings>("settings_get"),
+  quickPresets: () => call<{ presets: QuickPreset[]; selectedId: string }>("quick_preset_list"),
+  selectQuickPreset: (id: string) => call<Settings>("quick_preset_select", { id }),
+  renameQuickPreset: (id: string, name: string) => call<Settings>("quick_preset_rename", { id, name }),
+  deleteQuickPreset: (id: string) => call<Settings>("quick_preset_delete", { id }),
+  createQuickPreset: (from?: string) => call<Settings>("quick_preset_create", { from }),
+  saveQuickPreset: (profileId: string, name: string) => call<Settings>("quick_preset_save", { profileId, name }),
+  quickCreateProfile: (name?: string, folderId?: string) => call<Profile>("profiles_quick_create", { name, folderId }),
   mcpStatus: () => call<import("../types").McpStatus>("mcp_status"),
   regenerateMcpToken: () => call<{ ok: boolean; token: string }>("mcp_regenerate_token"),
   clearEverything: () => call<{ ok: boolean }>("clear_everything"),

@@ -128,6 +128,21 @@ export interface HistoryEvent {
 export interface CookieBackup { file: string; bytes: number; mtime: number }
 export interface ArchiveItem { dir: string; file: string; bytes: number; mtime: number; profileName?: string | null }
 
+/** Preview of an antysnake://import deep link. */
+export interface LinkSummary {
+  source: "inline" | "remote";
+  sourceHost: string;
+  name: string;
+  engine: Engine;
+  platform: string;
+  proxyCount: number;
+  proxyHosts: string[];
+  cookieCount: number;
+  storageCount: number;
+  downloadBytes?: number | null;
+  filename?: string | null;
+}
+
 export interface Watchdog {
   provider: VpnProvider;
   city: string | null;
@@ -140,6 +155,12 @@ export interface Watchdog {
   autoRepinProxy: boolean;
   check: boolean;
   lastRepin?: string | null;
+}
+
+export interface QuickPreset {
+  id: string;
+  name: string;
+  fields: Partial<Profile>;
 }
 
 export interface Settings {
@@ -158,6 +179,8 @@ export interface Settings {
   mcp_enabled: boolean;
   mcp_port: number;
   mcp_token: string;
+  quick_presets: QuickPreset[];
+  quick_preset_id: string;
 }
 
 export interface McpStatus {

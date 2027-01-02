@@ -102,6 +102,7 @@ interface Props {
   onCreateProfile: () => void;
   onQuickCreate: () => void;
   quickCreating?: boolean;
+  quickPresetName?: string;
   onHome: () => void;
   searchQuery: string;
   onSearchQueryChange: (query: string) => void;
@@ -126,6 +127,7 @@ export function HomeHeader({
   onCreateProfile,
   onQuickCreate,
   quickCreating = false,
+  quickPresetName = "Default",
   onHome,
   searchQuery,
   onSearchQueryChange,
@@ -275,7 +277,7 @@ export function HomeHeader({
                 Quick
               </Button>
             </TooltipTrigger>
-            <TooltipContent>Create a profile with defaults (Mullvad Browser)</TooltipContent>
+            <TooltipContent>Create a profile from quick preset “{quickPresetName}”</TooltipContent>
           </Tooltip>
           <Tooltip>
             <TooltipTrigger asChild>

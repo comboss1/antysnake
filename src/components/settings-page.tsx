@@ -23,12 +23,14 @@ import {
   LuSun,
   LuTrash2,
   LuX,
+  LuZap,
 } from "react-icons/lu";
 import { SiMullvad } from "react-icons/si";
 import { ImportPanel } from "@/components/settings/import-panel";
 import { ManagedEngines } from "@/components/settings/managed-engines";
 import { McpSettings } from "@/components/settings/mcp-settings";
 import { RelayPicker } from "@/components/settings/relay-picker";
+import { QuickPresets } from "@/components/settings/quick-presets";
 import { UpdateRow } from "@/components/settings/update-row";
 import {
   ChoiceCard,
@@ -112,6 +114,7 @@ const CARD_CLASS = "p-1.5 hover:bg-foreground/5 data-[state=unchecked]:hover:-tr
 const SECTIONS = [
   { id: "appearance", title: "Appearance", icon: <LuPalette />, search: "theme dark light appearance" },
   { id: "launching", title: "Launching", icon: <LuPlay />, search: "launch one profile at a time concurrent" },
+  { id: "quick", title: "Quick profile", icon: <LuZap />, search: "quick profile preset defaults button one click" },
   { id: "resources", title: "Resources", icon: <LuGauge />, search: "resources ram memory cpu network bandwidth limit cap throttle" },
   { id: "engines", title: "Engines", icon: <LuHardDriveDownload />, search: "engines browser download repair managed version" },
   { id: "mcp", title: "MCP", icon: <LuPlug />, search: "mcp server json rpc token port api control" },
@@ -343,6 +346,15 @@ export function SettingsPage({
                   onCheckedChange={(checked) => void set("one_profile_at_a_time", checked)}
                 />
               </SettingRow>
+            </SettingsCard>
+          </SettingsSection>
+
+          <SettingsSection
+            {...sectionProps("quick")}
+            description="Fields the header Quick button uses. Save a profile from its right-click menu to capture its setup; the profile name is always generated."
+          >
+            <SettingsCard>
+              <QuickPresets settings={settings} onChanged={onChanged} />
             </SettingsCard>
           </SettingsSection>
 

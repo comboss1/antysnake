@@ -175,7 +175,7 @@ impl ProxySpec {
 }
 pub fn proxy_key(p: &Proxy) -> String { format!("{}:{}:{}", p.host.trim().to_ascii_lowercase(), p.port, p.login) }
 
-fn host_ok(h: &str) -> bool {
+pub(crate) fn host_ok(h: &str) -> bool {
     static R: OnceLock<Regex> = OnceLock::new();
     R.get_or_init(|| Regex::new(r"^(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9]([A-Za-z0-9._-]{0,253}))$").unwrap()).is_match(h)
 }
@@ -256,11 +256,11 @@ fn homepage_of(s: &str) -> Result<String, String> {
     lib_url("homepages", &u).map_err(|_| format!("homepage “{}” is not an http(s) URL", s.chars().take(60).collect::<String>()))
 }
 
-fn timezone_ok(s: &str) -> bool {
+pub(crate) fn timezone_ok(s: &str) -> bool {
     static R: OnceLock<Regex> = OnceLock::new();
     R.get_or_init(|| Regex::new(r"^[A-Za-z]{1,32}(/[A-Za-z0-9_+\-]{1,32}){0,2}$").unwrap()).is_match(s)
 }
-fn language_ok(s: &str) -> bool {
+pub(crate) fn language_ok(s: &str) -> bool {
     static R: OnceLock<Regex> = OnceLock::new();
     R.get_or_init(|| Regex::new(r"^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*([ ]*,[ ]*[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*(;q=[0-9.]{1,5})?)*$").unwrap())
         .is_match(s) && s.len() <= 100

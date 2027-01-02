@@ -111,6 +111,19 @@ pub struct Status { pub id: String, pub name: String, #[serde(default = "gray")]
 #[serde(rename_all = "camelCase")]
 pub struct Folder { pub id: String, pub name: String }
 
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct QuickPreset {
+    pub id: String,
+    pub name: String,
+    #[serde(default)] pub fields: serde_json::Map<String, serde_json::Value>,
+}
+
+fn default_quick_presets() -> Vec<QuickPreset> {
+    vec![QuickPreset { id: "default".into(), name: "Default".into(), fields: serde_json::Map::new() }]
+}
+fn default_quick_preset_id() -> String { "default".into() }
+
 // Keys stay snake_case (the renderer contract); camelCase aliases read older settings.json files.
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
@@ -139,6 +152,9 @@ pub struct Settings {
     #[serde(default = "mcp_port", alias = "mcpPort")] pub mcp_port: u16,
     /// 64 hex chars; empty until MCP is first enabled.
     #[serde(default, alias = "mcpToken")] pub mcp_token: String,
+    /// Named field sets for the header Quick button (always at least one).
+    #[serde(default = "default_quick_presets", alias = "quickPresets")] pub quick_presets: Vec<QuickPreset>,
+    #[serde(default = "default_quick_preset_id", alias = "quickPresetId")] pub quick_preset_id: String,
 }
 fn mcp_port() -> u16 { 28772 }
 impl Default for Settings {
@@ -148,6 +164,7 @@ impl Default for Settings {
             one_profile_at_a_time: false, theme: dark(), vpn_provider: off_s(),
             watchdog_expected_city: new_york(), watchdog_pin: ny_pin(), ram_cap_mb: 0, cpu_cap_pct: 0, net_kbps: 0, encrypt_profiles: false,
             mcp_enabled: false, mcp_port: mcp_port(), mcp_token: String::new(),
+            quick_presets: default_quick_presets(), quick_preset_id: default_quick_preset_id(),
         }
     }
 }

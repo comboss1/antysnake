@@ -1,6 +1,7 @@
 use crate::engines;
 use crate::import;
 use crate::library;
+use crate::link;
 use crate::model::*;
 use crate::prefs;
 use crate::rdp;
@@ -46,6 +47,8 @@ pub struct AppState {
     /// profile id -> resource monitor counters (reset on start / stop)
     pub res: Mutex<HashMap<String, resources::Track>>,
     pub mcp: Mutex<crate::mcp::McpRuntime>,
+    /// Serializes link imports (dialog and MCP) so id/name reservation stays atomic.
+    pub link_lock: Mutex<()>,
 }
 
 /// `Instant` this far in the past, without panicking when the machine booted more recently.
@@ -72,6 +75,7 @@ impl AppState {
             relays: Mutex::new(None),
             res: Mutex::new(HashMap::new()),
             mcp: Mutex::new(crate::mcp::McpRuntime::default()),
+            link_lock: Mutex::new(()),
         }
     }
     pub fn g(&self) -> MutexGuard<'_, ()> { self.lock.lock().unwrap() }
@@ -167,6 +171,15 @@ const ARCHIVE_SKIP_FILES: [&str; 3] = ["parent.lock", "lock", ".parentlock"];
 const ARCHIVE_DROP: [&str; 5] = ["id", "passwordHash", "passwordSalt", "running", "lastStart"];
 const IMPORT_KEYS: [&str; 41] = [
     "name", "tags", "notes", "homepage", "engine", "customExe", "launchMode", "proxyId", "userAgent", "timezone",
+    "language", "platform", "cpu", "memory", "mac", "deviceName", "webglVendor", "webglRenderer",
+    "screenW", "screenH", "webrtc", "dnt", "persistCookies", "notesColor", "notesStyle", "mainWebsite",
+    "statusId", "folderId", "ramCapMb", "cpuCapPct", "netKbps",
+    "canvasMode", "webglMode", "webgpuMode", "clientRectsMode", "audioMode", "mediaDevices",
+    "geolocation", "latitude", "longitude", "cpuArch",
+];
+/// Quick presets hold profile fields only; the name stays auto-generated.
+pub const PRESET_FIELDS: [&str; 40] = [
+    "tags", "notes", "homepage", "engine", "customExe", "launchMode", "proxyId", "userAgent", "timezone",
     "language", "platform", "cpu", "memory", "mac", "deviceName", "webglVendor", "webglRenderer",
     "screenW", "screenH", "webrtc", "dnt", "persistCookies", "notesColor", "notesStyle", "mainWebsite",
     "statusId", "folderId", "ramCapMb", "cpuCapPct", "netKbps",
@@ -372,23 +385,121 @@ fn default_profile() -> Profile {
     }
 }
 
+/// Validate preset fields against the profile whitelist and canonicalize them with apply_patch.
+/// Unknown keys are rejected; `name` is ignored because quick-create names the profile.
+fn clean_preset_fields(raw: &serde_json::Map<String, Value>) -> Result<serde_json::Map<String, Value>, String> {
+    for key in raw.keys() {
+        if key != "name" && !PRESET_FIELDS.contains(&key.as_str()) {
+            return Err(format!("quick preset: unknown field “{key}”"));
+        }
+    }
+    let picked: serde_json::Map<String, Value> =
+        raw.iter().filter(|(k, _)| PRESET_FIELDS.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
+    let mut p = default_profile();
+    apply_patch(&mut p, &Value::Object(picked.clone()))?;
+    let full = serde_json::to_value(&p).map_err(|e| e.to_string())?;
+    Ok(picked.keys().filter_map(|k| full.get(k).map(|v| (k.clone(), v.clone()))).collect())
+}
+
+fn clean_preset(value: &Value, taken: &mut HashSet<String>) -> Result<QuickPreset, String> {
+    let o = value.as_object().ok_or("each quick preset must be an object")?;
+    for key in o.keys() { if !matches!(key.as_str(), "id" | "name" | "fields") { return Err(format!("quick preset: unknown field “{key}”")); } }
+    let id = o.get("id").and_then(Value::as_str).unwrap_or("").trim().to_string();
+    if !valid_id(&id) { return Err("quick preset id must be 1-24 lowercase letters, digits or -".into()); }
+    if !taken.insert(id.clone()) { return Err(format!("duplicate quick preset id “{id}”")); }
+    let name = trim_name(o.get("name").and_then(Value::as_str).unwrap_or_default()).map_err(|e| format!("quick preset: {e}"))?;
+    let fields = match o.get("fields") {
+        None => serde_json::Map::new(),
+        Some(Value::Object(m)) => clean_preset_fields(m).map_err(|e| format!("preset “{name}”: {e}"))?,
+        Some(_) => return Err("quick preset fields must be an object".into()),
+    };
+    Ok(QuickPreset { id, name, fields })
+}
+
+fn clean_presets(value: &Value) -> Result<Vec<QuickPreset>, String> {
+    let list = value.as_array().ok_or("quick_presets must be an array")?;
+    if list.is_empty() { return Err("at least one quick preset is required".into()); }
+    if list.len() > 20 { return Err("at most 20 quick presets are allowed".into()); }
+    let mut taken = HashSet::new();
+    list.iter().map(|v| clean_preset(v, &mut taken)).collect()
+}
+
+/// Repair old or hand-edited settings: one valid preset, valid selection, whitelisted fields.
+pub(crate) fn normalize_quick_presets(s: &mut Settings) {
+    let mut clean = Vec::new();
+    let mut taken = HashSet::new();
+    for preset in s.quick_presets.drain(..) {
+        if !valid_id(&preset.id) || !taken.insert(preset.id.clone()) { continue; }
+        let name = trim_name(&preset.name).unwrap_or_else(|_| "Preset".into());
+        let fields = clean_preset_fields(&preset.fields).unwrap_or_default();
+        clean.push(QuickPreset { id: preset.id, name, fields });
+    }
+    if clean.is_empty() {
+        s.quick_presets = vec![QuickPreset { id: "default".into(), name: "Default".into(), fields: Default::default() }];
+    } else {
+        s.quick_presets = clean;
+    }
+    if !s.quick_presets.iter().any(|p| p.id == s.quick_preset_id) {
+        s.quick_preset_id = s.quick_presets[0].id.clone();
+    }
+}
+
+fn free_preset_id(presets: &[QuickPreset]) -> String {
+    (0..50).map(|_| new_id()).find(|id| !presets.iter().any(|p| p.id == *id)).unwrap_or_else(new_id)
+}
+
+fn next_preset_name(presets: &[QuickPreset], base: &str) -> String {
+    let taken: HashSet<String> = presets.iter().map(|p| p.name.to_lowercase()).collect();
+    let base: String = (if base.trim().is_empty() { "Preset" } else { base.trim() }).chars().take(55).collect();
+    if !taken.contains(&base.to_lowercase()) { return base; }
+    for n in 2..=999 {
+        let candidate = format!("{base} ({n})");
+        if !taken.contains(&candidate.to_lowercase()) { return candidate; }
+    }
+    format!("{base} copy")
+}
+
+fn next_quick_name(state: &AppState) -> String {
+    let taken: HashSet<String> = profiles(state).into_iter().map(|p| p.name).collect();
+    (1..=9999).map(|n| format!("Profile {n}")).find(|n| !taken.contains(n)).unwrap_or_else(|| format!("Profile {}", new_id()))
+}
+
+fn quick_create_data(s: &Settings, name: &str, folder_id: Option<&str>) -> Result<Value, String> {
+    let preset = s.quick_presets.iter().find(|p| p.id == s.quick_preset_id)
+        .ok_or("quick preset not found")?;
+    let mut data = preset.fields.clone();
+    data.remove("name");
+    data.insert("name".into(), Value::String(trim_name(name)?));
+    if let Some(folder) = folder_id { data.insert("folderId".into(), Value::String(folder.chars().take(24).collect())); }
+    Ok(Value::Object(data))
+}
+
 /* ---------------- commands ---------------- */
+
+/// Always reads the store again; callers (UI and MCP) never see a cached snapshot.
+pub(crate) fn list_views(state: &AppState) -> Result<Vec<ProfileView>, String> {
+    Ok(load_profiles(state)?.into_iter().map(|p| view(state, p)).collect())
+}
 
 #[tauri::command(async)]
 pub fn profiles_list(state: State<'_, AppState>) -> Result<Vec<ProfileView>, String> {
-    Ok(load_profiles(&state)?.into_iter().map(|p| view(&state, p)).collect())
+    list_views(&state)
 }
 
 #[tauri::command]
 pub fn profiles_create(state: State<'_, AppState>, data: Value) -> Result<ProfileView, String> {
+    create_profile(&state, data)
+}
+
+pub(crate) fn create_profile(state: &AppState, data: Value) -> Result<ProfileView, String> {
     let _g = state.g();
     let mut p = default_profile();
     apply_patch(&mut p, &data)?;
     p.id = uuid::Uuid::new_v4().to_string()[..8].to_string();
-    let mut list = load_profiles(&state)?;
+    let mut list = load_profiles(state)?;
     list.push(p.clone());
-    save_profiles(&state, &list)?;
-    Ok(view(&state, p))
+    save_profiles(state, &list)?;
+    Ok(view(state, p))
 }
 
 #[tauri::command]
@@ -1313,6 +1424,22 @@ fn apply_setting(state: &AppState, key: &str, value: Value) -> Result<Settings, 
             next.mcp_token = t.to_string();
             changed.then(|| "MCP token rotated".to_string())
         }
+        "quick_presets" => {
+            let presets = clean_presets(&value)?;
+            let changed = next.quick_presets != presets;
+            next.quick_presets = presets;
+            if !next.quick_presets.iter().any(|p| p.id == next.quick_preset_id) {
+                next.quick_preset_id = next.quick_presets[0].id.clone();
+            }
+            changed.then(|| format!("quick presets: {}", next.quick_presets.len()))
+        }
+        "quick_preset_id" => {
+            let id = value.as_str().filter(|id| next.quick_presets.iter().any(|p| p.id == *id))
+                .ok_or("quick_preset_id must name an existing preset")?;
+            let changed = next.quick_preset_id != id;
+            next.quick_preset_id = id.to_string();
+            changed.then(|| format!("quick preset selected: {id}"))
+        }
         _ => return Err("unknown setting".into()),
     };
     // Re-write the profile store in the new format right away (store lock held). The JSON is
@@ -1347,6 +1474,92 @@ fn apply_setting(state: &AppState, key: &str, value: Value) -> Result<Settings, 
 
 #[tauri::command]
 pub fn watchdog_state(state: State<'_, AppState>) -> Wdog { state.watchdog.lock().unwrap().clone() }
+
+fn settings_now(state: &AppState) -> Settings { state.settings.lock().unwrap().clone() }
+
+#[tauri::command]
+pub fn quick_preset_list(state: State<'_, AppState>) -> Value {
+    let s = settings_now(&state);
+    serde_json::json!({"presets": s.quick_presets, "selectedId": s.quick_preset_id})
+}
+
+pub(crate) fn select_quick_preset(state: &AppState, id: &str) -> Result<Settings, String> {
+    apply_setting(state, "quick_preset_id", Value::String(id.to_string()))
+}
+
+#[tauri::command]
+pub fn quick_preset_select(state: State<'_, AppState>, id: String) -> Result<Settings, String> {
+    select_quick_preset(&state, &id)
+}
+
+#[tauri::command]
+pub fn quick_preset_rename(state: State<'_, AppState>, id: String, name: String) -> Result<Settings, String> {
+    let name = trim_name(&name)?;
+    let s = settings_now(&state);
+    let mut list = s.quick_presets;
+    let preset = list.iter_mut().find(|p| p.id == id).ok_or("quick preset not found")?;
+    preset.name = name;
+    apply_setting(&state, "quick_presets", serde_json::to_value(list).map_err(|e| e.to_string())?)
+}
+
+pub(crate) fn delete_quick_preset(state: &AppState, id: &str) -> Result<Settings, String> {
+    let s = settings_now(state);
+    if s.quick_presets.len() <= 1 { return Err("the last quick preset cannot be deleted".into()); }
+    let mut list = s.quick_presets;
+    let before = list.len();
+    list.retain(|p| p.id != id);
+    if list.len() == before { return Err("quick preset not found".into()); }
+    apply_setting(state, "quick_presets", serde_json::to_value(list).map_err(|e| e.to_string())?)
+}
+
+#[tauri::command]
+pub fn quick_preset_delete(state: State<'_, AppState>, id: String) -> Result<Settings, String> {
+    delete_quick_preset(&state, &id)
+}
+
+/// New preset seeded from `from` (or the selected one); fields are copied, not linked.
+#[tauri::command]
+pub fn quick_preset_create(state: State<'_, AppState>, from: Option<String>) -> Result<Settings, String> {
+    let s = settings_now(&state);
+    let source = from.as_deref().filter(|id| !id.is_empty()).unwrap_or(&s.quick_preset_id);
+    let from_preset = s.quick_presets.iter().find(|p| p.id == source).ok_or("quick preset not found")?.clone();
+    let mut list = s.quick_presets;
+    let name = next_preset_name(&list, &format!("{} copy", from_preset.name));
+    list.push(QuickPreset { id: free_preset_id(&list), name, fields: from_preset.fields });
+    apply_setting(&state, "quick_presets", serde_json::to_value(list).map_err(|e| e.to_string())?)
+}
+
+/// Capture a profile's whitelisted fields under a prompted preset name.
+#[tauri::command]
+pub fn quick_preset_save(state: State<'_, AppState>, profile_id: String, name: String) -> Result<Settings, String> {
+    let name = trim_name(&name)?;
+    let prof = find_profile(&state, &profile_id)?;
+    let full = serde_json::to_value(&prof).map_err(|e| e.to_string())?;
+    let snap: serde_json::Map<String, Value> =
+        PRESET_FIELDS.iter().filter_map(|k| full.get(*k).map(|v| (k.to_string(), v.clone()))).collect();
+    let fields = clean_preset_fields(&snap)?;
+    let s = settings_now(&state);
+    let mut list = s.quick_presets;
+    let name = next_preset_name(&list, &name);
+    list.push(QuickPreset { id: free_preset_id(&list), name, fields });
+    apply_setting(&state, "quick_presets", serde_json::to_value(list).map_err(|e| e.to_string())?)
+}
+
+/// Header Quick button: selected preset fields, then the generated/overridden name and folder.
+pub(crate) fn quick_create_profile(state: &AppState, name: Option<String>, folder_id: Option<String>) -> Result<ProfileView, String> {
+    let s = settings_now(state);
+    let name = match name.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
+        Some(n) => n.to_string(),
+        None => next_quick_name(state),
+    };
+    let data = quick_create_data(&s, &name, folder_id.as_deref())?;
+    create_profile(state, data)
+}
+
+#[tauri::command]
+pub fn profiles_quick_create(state: State<'_, AppState>, name: Option<String>, folder_id: Option<String>) -> Result<ProfileView, String> {
+    quick_create_profile(&state, name, folder_id)
+}
 
 #[tauri::command]
 pub fn watchdog_repin(app: AppHandle, state: State<'_, AppState>) -> Result<Value, String> {
@@ -2053,6 +2266,193 @@ pub fn archive_import(state: State<'_, AppState>, file: String, dir: Option<Stri
     Ok(view(&state, profile))
 }
 
+/* ------------- inbound deep links (antysnake://import) ------------- */
+
+pub struct PreparedLink {
+    kind: link::Kind,
+    doc: link::Doc,
+    bundle: Option<PathBuf>,
+    members: Vec<(usize, String, u64)>,
+}
+
+fn download_bundle(state: &AppState, url: &str, sha256: &str) -> Result<PathBuf, String> {
+    fs::create_dir_all(state.dirs.link_tmp()).map_err(|e| e.to_string())?;
+    let path = state.dirs.link_tmp().join(format!("{}.zip", uuid::Uuid::new_v4().simple()));
+    match link::download(url, sha256, &path) {
+        Ok(_) => Ok(path),
+        Err(e) => { let _ = fs::remove_file(&path); Err(e) }
+    }
+}
+
+fn prepare_link(state: &AppState, raw: &str) -> Result<PreparedLink, String> {
+    let (mut kind, inline) = link::parse_url(raw)?;
+    if let Some(doc) = inline { return Ok(PreparedLink { kind, doc, bundle: None, members: Vec::new() }); }
+    let link::Kind::Remote { url, sha256, name_hint, engine_hint, .. } = &kind else {
+        return Err("unsupported link".into());
+    };
+    let path = download_bundle(state, url, sha256)?;
+    let bundle = match link::read_bundle(&path, name_hint.as_deref(), engine_hint.as_deref()) {
+        Ok(b) => b,
+        Err(e) => { let _ = fs::remove_file(&path); return Err(e); }
+    };
+    if let link::Kind::Remote { bytes, .. } = &mut kind { *bytes = fs::metadata(&path).map(|m| m.len()).unwrap_or(0); }
+    Ok(PreparedLink { kind, doc: bundle.doc, bundle: Some(path), members: bundle.members })
+}
+
+pub(crate) fn preview_link(state: &AppState, url: &str) -> Result<link::LinkSummary, String> {
+    let prep = prepare_link(state, url)?;
+    let summary = link::summarize(&prep.kind, &prep.doc);
+    if let Some(path) = prep.bundle { let _ = fs::remove_file(path); }
+    Ok(summary)
+}
+
+#[tauri::command(async)]
+pub fn link_preview(state: State<'_, AppState>, url: String) -> Result<link::LinkSummary, String> {
+    preview_link(&state, &url)
+}
+
+/// Take the cold-start link, if any (atomically, so a reload cannot show it twice).
+#[tauri::command]
+pub fn link_pending() -> Option<String> {
+    link::take_pending()
+}
+
+fn fresh_profile_id(state: &AppState, extra: &HashSet<String>) -> Result<String, String> {
+    let taken: HashSet<String> = profiles(state).into_iter().map(|p| p.id)
+        .chain(load_trash(state).into_iter().map(|t| t.profile.id))
+        .chain(extra.iter().cloned()).collect();
+    (0..50).map(|_| new_id())
+        .find(|i| !taken.contains(i) && !state.dirs.profiledata().join(i).exists())
+        .ok_or_else(|| "could not pick a new profile id".to_string())
+}
+
+/// Accept a link: re-parse, re-download if remote, then commit a brand-new profile.
+/// Returns the profile and a short notification detail.
+pub(crate) fn accept_link(state: &AppState, url: &str) -> Result<(Profile, String), String> {
+    // Deep links and MCP calls share this path; the lock makes concurrent accepts pick
+    // distinct ids and names instead of staging over each other.
+    let _link = state.link_lock.lock().unwrap_or_else(|e| e.into_inner());
+    let prep = prepare_link(state, url)?;
+    let PreparedLink { kind, doc, bundle, members } = prep;
+    let engine = doc.profile.get("engine").and_then(Value::as_str).unwrap_or("mullvad").to_string();
+    let remote_file = kind_file_name(&kind);
+
+    // Extract bundle data next to its final location before taking the store lock.
+    let mut new = fresh_profile_id(state, &HashSet::new())?;
+    let mut staged = state.dirs.profiledata().join(format!(".link-{new}"));
+    if !members.is_empty() {
+        fs::create_dir_all(&staged).map_err(|e| e.to_string())?;
+        if let Err(e) = link::extract_members(bundle.as_deref().ok_or("bundle file missing")?, &members, &staged) {
+            let _ = fs::remove_dir_all(&staged);
+            if let Some(p) = &bundle { let _ = fs::remove_file(p); }
+            return Err(e);
+        }
+    }
+    let needs_data = !members.is_empty() || !doc.cookies.is_empty() || !doc.storage.is_empty();
+    if needs_data && !staged.is_dir() { fs::create_dir_all(&staged).map_err(|e| e.to_string())?; }
+
+    let result = (|| -> Result<Profile, String> {
+        let _g = state.g();
+        let mut list = load_profiles(state)?;
+        let taken_trash = load_trash(state);
+        if list.iter().any(|p| p.id == new) || taken_trash.iter().any(|t| t.profile.id == new) {
+            let renamed = fresh_profile_id(state, &HashSet::new())?;
+            let next = state.dirs.profiledata().join(format!(".link-{renamed}"));
+            if staged.is_dir() { fs::rename(&staged, &next).map_err(|e| e.to_string())?; staged = next; }
+            new = renamed;
+        }
+
+        let names: HashSet<String> = list.iter().map(|p| p.name.to_lowercase())
+            .chain(taken_trash.iter().map(|t| t.profile.name.to_lowercase())).collect();
+        let wanted = doc.profile.get("name").and_then(Value::as_str).unwrap_or("profile");
+        let unique = link::unique_name(&names, wanted);
+
+        let mut p = default_profile();
+        apply_patch(&mut p, &Value::Object(doc.profile.clone()))?;
+        p.id = new.clone();
+        p.name = unique.clone();
+        p.password_hash = None;
+        p.password_salt = None;
+        let cleared = clear_dangling(state, &mut p);
+
+        // Cookie / storage writes happen in the staged dir, before anything is saved.
+        if !doc.cookies.is_empty() { link::apply_cookies(&staged, &engine, &doc.cookies)?; }
+        if !doc.storage.is_empty() { link::apply_storage(&staged, &engine, &doc.storage)?; }
+        for side in ["cookies.sqlite-wal", "cookies.sqlite-shm"] { let _ = fs::remove_file(staged.join(side)); }
+
+        // Proxies dedupe on host:port:login against the store and earlier link proxies.
+        let old_proxies = proxies(state);
+        let mut all_proxies = old_proxies.clone();
+        let mut map: HashMap<String, String> = HashMap::new();
+        let mut by_key: HashMap<String, String> = old_proxies.iter().map(|x| (import::proxy_key(x), x.id.clone())).collect();
+        let mut taken: HashSet<String> = list.iter().map(|x| x.id.clone())
+            .chain(taken_trash.iter().map(|t| t.profile.id.clone()))
+            .chain(all_proxies.iter().map(|x| x.id.clone())).collect();
+        for seed in &doc.proxies {
+            let key = format!("{}:{}:{}", seed.host.to_ascii_lowercase(), seed.port, seed.login);
+            if let Some(id) = by_key.get(&key) { map.insert(seed.id.clone(), id.clone()); continue; }
+            let id = (0..50).map(|_| new_id()).find(|i| !taken.contains(i) && !state.dirs.profiledata().join(i).exists())
+                .ok_or("could not pick a proxy id")?;
+            taken.insert(id.clone());
+            all_proxies.push(Proxy {
+                id: id.clone(), name: seed.name.chars().take(60).collect(), r#type: seed.r#type.clone(),
+                host: seed.host.clone(), port: seed.port, login: seed.login.clone(), password: seed.password.clone(),
+                change_url: seed.change_url.clone(), last_check: None,
+            });
+            by_key.insert(key, id.clone());
+            map.insert(seed.id.clone(), id);
+        }
+        if let Some(requested) = doc.profile.get("proxyId").and_then(Value::as_str) {
+            p.proxy_id = map.get(requested).cloned().unwrap_or_default();
+        }
+
+        let final_dir = state.dirs.profiledata().join(&new);
+        if needs_data {
+            fs::rename(&staged, &final_dir).map_err(|e| e.to_string())?;
+        }
+        let rollback_proxies = (all_proxies.len() != old_proxies.len()).then(|| old_proxies.clone());
+        let res = (|| -> Result<(), String> {
+            if rollback_proxies.is_some() { write_json(&state.dirs.proxies(), &all_proxies)?; }
+            list.push(p.clone());
+            save_profiles(&state, &list).map_err(|e| e.to_string())
+        })();
+        if let Err(e) = res {
+            if let Some(old) = rollback_proxies { let _ = write_json(&state.dirs.proxies(), &old); }
+            if needs_data { let _ = fs::remove_dir_all(&final_dir); }
+            return Err(e);
+        }
+        let mut detail = format!("deep link ({})", remote_file);
+        if !cleared.is_empty() { detail.push_str(&format!("; cleared dangling {}", cleared.join(", "))); }
+        hist(&state, "import", Some(&p), &detail);
+        Ok(p)
+    })();
+    if let Some(path) = &bundle { let _ = fs::remove_file(path); }
+    if result.is_err() { let _ = fs::remove_dir_all(&staged); }
+    let p = result?;
+    Ok((p, format!("{} prox(ies), {} cookie(s), {} localStorage entr(ies), source {}",
+        doc.proxies.len(), doc.cookies.len(), doc.storage.len(), remote_file)))
+}
+
+/// Shared accept for the dialog command and the MCP tool: commit, notify, return the view.
+pub(crate) fn accept_link_view(app: &AppHandle, state: &AppState, url: &str) -> Result<ProfileView, String> {
+    let (p, detail) = accept_link(state, url)?;
+    notify(app, "success", &format!("Opened “{}” from link", p.name), &detail);
+    let _ = app.emit("profiles-changed", ());
+    Ok(view(state, p))
+}
+
+#[tauri::command(async)]
+pub fn link_accept(app: AppHandle, state: State<'_, AppState>, url: String) -> Result<ProfileView, String> {
+    accept_link_view(&app, &state, &url)
+}
+
+fn kind_file_name(kind: &link::Kind) -> String {
+    match kind {
+        link::Kind::Inline { .. } => "inline link".into(),
+        link::Kind::Remote { host, .. } => host.clone(),
+    }
+}
+
 /* ------------- watchdog loop ---------------- */
 
 pub fn spawn_watchdog(app: AppHandle) {
@@ -2283,7 +2683,7 @@ fn import_text(file: &str) -> Result<String, String> {
     import::decode(&fs::read(path).map_err(|e| e.to_string())?)
 }
 
-fn import_validate(patch: &serde_json::Map<String, Value>) -> Result<(), String> {
+pub(crate) fn import_validate(patch: &serde_json::Map<String, Value>) -> Result<(), String> {
     let mut p = default_profile();
     apply_patch(&mut p, &Value::Object(patch.clone()))
 }
@@ -2759,6 +3159,43 @@ mod tests {
     }
 
     #[test]
+    fn quick_presets_default_merge_validate_and_delete_guard() {
+        let st = tmp_state();
+        let fresh: Settings = read_json(&st.dirs.settings());
+        assert_eq!(fresh.quick_presets.len(), 1);
+        assert_eq!((fresh.quick_presets[0].id.as_str(), fresh.quick_presets[0].name.as_str()), ("default", "Default"));
+        assert!(fresh.quick_presets[0].fields.is_empty());
+        assert_eq!(fresh.quick_preset_id, "default");
+
+        // Preset fields win over defaults; the explicit name/folder override the preset afterwards.
+        apply_setting(&st, "quick_presets", serde_json::json!([
+            {"id": "fast", "name": "Fast", "fields": {
+                "engine": "firefox", "name": "ignored preset name", "screenW": 1440,
+                "canvasMode": "real", "notes": "from preset"
+            }}
+        ])).unwrap();
+        select_quick_preset(&st, "fast").unwrap();
+        let p = quick_create_profile(&st, Some("Override name".into()), Some("fold7".into())).unwrap();
+        assert_eq!((p.p.name.as_str(), p.p.engine.as_str(), p.p.screen_w, p.p.folder_id.as_str()),
+            ("Override name", "firefox", 1440, "fold7"));
+        assert_eq!(p.p.canvas_mode, "real");
+        assert_eq!(p.p.notes, "from preset");
+
+        // Unknown preset fields and empty lists are rejected.
+        assert!(apply_setting(&st, "quick_presets", serde_json::json!([
+            {"id": "bad", "name": "Bad", "fields": {"bogus": 1}}
+        ])).unwrap_err().contains("unknown field"));
+        assert!(apply_setting(&st, "quick_presets", serde_json::json!([])).is_err());
+        // Selection must exist.
+        assert!(select_quick_preset(&st, "missing").is_err());
+
+        let one: Settings = read_json(&st.dirs.settings());
+        assert_eq!(one.quick_presets.len(), 1);
+        assert_eq!(delete_quick_preset(&st, "fast").unwrap_err(), "the last quick preset cannot be deleted");
+        let _ = fs::remove_dir_all(&st.dirs.root);
+    }
+
+    #[test]
     fn settings_limits_persist() {
         let st = tmp_state();
         let fresh: Settings = read_json(&st.dirs.settings());
@@ -2849,6 +3286,120 @@ mod tests {
         let back = load_trash(&st);
         assert_eq!(back.len(), 1);
         assert!(serde_json::to_string(&back[0]).unwrap().contains("\"deletedAt\""));
+    }
+
+    #[test]
+    fn link_accept_inline_suffixes_name_applies_data_and_dedupes_proxies() {
+        use base64::Engine;
+        let st = tmp_state();
+        let mut old = default_profile();
+        old.id = "abc12345".into();
+        old.name = "Linked".into();
+        save_profiles(&st, &[old.clone()]).unwrap();
+        write_json(&st.dirs.proxies(), &vec![Proxy {
+            id: "px000001".into(), name: "old".into(), r#type: "http".into(), host: "1.1.1.1".into(), port: 8000,
+            login: "u".into(), password: "p".into(), change_url: String::new(), last_check: None,
+        }]).unwrap();
+        let doc = serde_json::json!({
+            "v": 1,
+            "profile": {"name": "Linked", "engine": "mullvad", "platform": "windows", "tags": "from,link",
+                        "proxyId": "new", "canvasMode": "off", "webglMode": "noise"},
+            "proxies": [
+                {"id": "old", "name": "reuse", "type": "http", "host": "1.1.1.1", "port": 8000, "login": "u", "password": "p"},
+                {"id": "new", "name": "ny", "type": "socks5", "host": "2.2.2.2", "port": 1080, "login": "a", "password": "b"}
+            ],
+            "cookies": [{"host": ".example.com", "name": "sid", "value": "abc", "path": "/", "expiry": 2000000000}],
+            "localStorage": [{"origin": "https://example.com", "key": "greeting", "value": "héllo"}]
+        });
+        let url = format!("antysnake://import?data={}",
+            base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(serde_json::to_vec(&doc).unwrap()));
+
+        let preview = preview_link(&st, &url).unwrap();
+        assert_eq!((preview.source.as_str(), preview.proxy_count, preview.cookie_count, preview.storage_count), ("inline", 2, 1, 1));
+        assert_eq!(profiles(&st).len(), 1, "preview must not write");
+
+        let (p, _) = accept_link(&st, &url).unwrap();
+        assert_eq!(p.name, "Linked (2)");
+        assert_eq!(p.canvas_mode, "off");
+        let all = profiles(&st);
+        assert_eq!(all.len(), 2);
+        let listed = list_views(&st).unwrap();
+        let in_list = listed.iter().find(|v| v.p.id == p.id).expect("link import must be listed immediately");
+        assert_eq!(in_list.p.proxy_id, p.proxy_id);
+        assert!(!in_list.running);
+        let px = proxies(&st);
+        assert_eq!(px.len(), 2, "only the new proxy is created");
+        assert_eq!(p.proxy_id, px[1].id);
+        assert_eq!((px[1].host.as_str(), px[1].r#type.as_str()), ("2.2.2.2", "socks5"));
+
+        let data = st.dirs.profiledata().join(&p.id);
+        let c = rusqlite::Connection::open(data.join("cookies.sqlite")).unwrap();
+        let (host, name, value, oa): (String, String, String, String) = c.query_row(
+            "SELECT host, name, value, originAttributes FROM moz_cookies", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).unwrap();
+        assert_eq!((host.as_str(), name.as_str(), value.as_str()), (".example.com", "sid", "abc"));
+        assert_eq!(oa, "^firstPartyDomain=example.com");
+        drop(c);
+
+        let ls = data.join("storage/default/https+++example.com^firstPartyDomain=example.com/ls/data.sqlite");
+        let c = rusqlite::Connection::open(ls).unwrap();
+        let (conv, blob): (i64, Vec<u8>) = c.query_row("SELECT conversion_type, value FROM data WHERE key='greeting'", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert_eq!(conv, 0);
+        let text: String = blob.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).map(|u| char::from_u32(u as u32).unwrap()).collect();
+        assert_eq!(text, "héllo");
+
+        let (again, _) = accept_link(&st, &url).unwrap();
+        assert_eq!(again.name, "Linked (3)");
+        assert_eq!(proxies(&st).len(), 2, "reuses the same host:port:login proxy");
+        let _ = fs::remove_dir_all(&st.dirs.root);
+    }
+
+    #[test]
+    fn concurrent_link_accepts_get_distinct_ids_and_names() {
+        use base64::Engine;
+        let st = tmp_state();
+        let doc = serde_json::json!({
+            "v": 1,
+            "profile": {"name": "Twin", "engine": "firefox", "platform": "windows"},
+            "cookies": [{"host": ".example.com", "name": "sid", "value": "v", "path": "/"}]
+        });
+        let url = format!("antysnake://import?data={}",
+            base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(serde_json::to_vec(&doc).unwrap()));
+        let (a, b) = std::thread::scope(|scope| {
+            let a = scope.spawn(|| accept_link(&st, &url));
+            let b = scope.spawn(|| accept_link(&st, &url));
+            (a.join().unwrap().unwrap().0, b.join().unwrap().unwrap().0)
+        });
+        assert_ne!(a.id, b.id);
+        assert_ne!(a.name, b.name);
+        let names: HashSet<String> = load_profiles(&st).unwrap().into_iter().map(|p| p.name).collect();
+        assert_eq!(names, HashSet::from(["Twin".to_string(), "Twin (2)".to_string()]));
+        assert!(st.dirs.profiledata().join(&a.id).join("cookies.sqlite").is_file());
+        assert!(st.dirs.profiledata().join(&b.id).join("cookies.sqlite").is_file());
+        let _ = fs::remove_dir_all(&st.dirs.root);
+    }
+
+    #[test]
+    fn link_accept_bundle_extracts_data() {
+        let st = tmp_state();
+        let manifest = serde_json::json!({
+            "v": 1,
+            "profile": {"name": "From bundle", "engine": "firefox", "platform": "linux"},
+            "proxies": [],
+            "cookies": [],
+            "localStorage": []
+        });
+        let path = st.dirs.link_tmp().join("b.zip");
+        zip_with(&path, &[
+            ("manifest.json", serde_json::to_vec(&manifest).unwrap().as_slice()),
+            ("profiledata/prefs.js", b"user_pref(\"x\", 1);"),
+            ("profiledata/storage/default/a", b"x"),
+        ]);
+        let bundle = link::read_bundle(&path, None, None).unwrap();
+        assert_eq!(bundle.doc.profile["name"], "From bundle");
+        let staged = st.dirs.profiledata().join(".test-link");
+        fs::create_dir_all(&staged).unwrap();
+        assert_eq!(link::extract_members(&path, &bundle.members, &staged).unwrap(), 2);
+        assert_eq!(fs::read_to_string(staged.join("prefs.js")).unwrap(), "user_pref(\"x\", 1);");
         let _ = fs::remove_dir_all(&st.dirs.root);
     }
 }

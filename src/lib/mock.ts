@@ -62,6 +62,7 @@ let settings: Settings = {
   ram_cap_mb: 0, cpu_cap_pct: 0, net_kbps: 0, encrypt_profiles: false,
   watchdog_expected_city: "New York", watchdog_pin: "us-nyc-wg-003",
   mcp_enabled: false, mcp_port: 28772, mcp_token: "a".repeat(64),
+  quick_presets: [{ id: "default", name: "Default", fields: {} }], quick_preset_id: "default",
 };
 const engines: EngineInfo[] = [
   { id: "mullvad", label: "Mullvad Browser (managed)", family: "firefox", available: true, managed: true, provisioned: true, version: "16.0.3", sizeBytes: 283_000_000, path: "C:/Users/you/AppData/Roaming/com.antysnake.app/engines/mullvad/16.0.3/mullvadbrowser.exe" },
@@ -153,6 +154,13 @@ export const mock = {
       case "folders_delete": folders = folders.filter((f) => f.id !== a.id); return { ok: true } as R;
       case "settings_get": return settings as R;
       case "mcp_status": return { enabled: settings.mcp_enabled, running: settings.mcp_enabled, port: settings.mcp_port, endpoint: `http://127.0.0.1:${settings.mcp_port}/mcp`, token: settings.mcp_token, lastError: "" } as R;
+      case "quick_preset_list": return { presets: settings.quick_presets, selectedId: settings.quick_preset_id } as R;
+      case "quick_preset_select": settings.quick_preset_id = a.id; return settings as R;
+      case "quick_preset_rename": { const p = settings.quick_presets.find((x) => x.id === a.id); if (p) p.name = a.name; return settings as R; }
+      case "quick_preset_delete": settings.quick_presets = settings.quick_presets.filter((x) => x.id !== a.id); return settings as R;
+      case "quick_preset_create": { const p = { id: id(), name: "Preset copy", fields: { ...(settings.quick_presets.find((x) => x.id === settings.quick_preset_id)?.fields ?? {}) } }; settings.quick_presets.push(p); return settings as R; }
+      case "quick_preset_save": { const src = profiles.find((p) => p.id === a.profileId); settings.quick_presets.push({ id: id(), name: a.name, fields: src ? { engine: src.engine, platform: src.platform } : {} }); return settings as R; }
+      case "profiles_quick_create": { const p = { ...profiles[0], id: id(), name: a.name || "Quick profile" } as Profile; profiles = [p, ...profiles]; return p as R; }
       case "mcp_regenerate_token": settings.mcp_token = Math.random().toString(16).slice(2).padEnd(64, "0").slice(0, 64); return { ok: true, token: settings.mcp_token } as R;
       case "settings_set": settings = { ...settings, [a.key]: a.value }; return settings as R;
       case "clear_everything": profiles = []; proxies = []; folders = []; trash = []; templates = []; notifications = []; return { ok: true } as R;
@@ -211,6 +219,16 @@ export const mock = {
       case "cookies_backups": return [{ file: "crypto-enus-2026-11-27.json", bytes: 48211, mtime: now() - 86400 }] as R;
       case "cookies_export": return { file: "export.json", bytes: 48000, mtime: now() } as R;
       case "cookies_import": return { ok: true } as R;
+      case "link_pending": return null as R;
+      case "link_preview": return {
+        source: "inline", sourceHost: "inline link", name: "Linked profile", engine: "firefox", platform: "windows",
+        proxyCount: 1, proxyHosts: ["1.2.3.4"], cookieCount: 2, storageCount: 1, downloadBytes: 2048, filename: null,
+      } as R;
+      case "link_accept": {
+        const created = { ...profiles[0], id: id(), name: "Linked profile", tags: "link" } as Profile;
+        profiles = [created, ...profiles];
+        return created as R;
+      }
       case "archive_list": return [{ dir: "C:/Users/you/Archives", file: "crypto-enus.antysnake.zip", bytes: 136212596, mtime: now() - 7200, profileName: "crypto-enus" }] as R;
       case "archive_export": return { dir: "C:/Users/you/Archives", file: "export.zip", bytes: 1000, mtime: now() } as R;
       case "profiles_open_folder": return undefined as R;

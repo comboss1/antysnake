@@ -740,7 +740,11 @@ Section Install
 
   ; Create file associations
 
-  ; Register deep links
+  ; Register the inbound antysnake:// deep-link scheme
+  WriteRegStr SHCTX "Software\Classes\antysnake" "URL Protocol" ""
+  WriteRegStr SHCTX "Software\Classes\antysnake" "" "URL:${BUNDLEID} protocol"
+  WriteRegStr SHCTX "Software\Classes\antysnake\DefaultIcon" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\",0"
+  WriteRegStr SHCTX "Software\Classes\antysnake\shell\open\command" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\""
 
   ; Create uninstaller
   WriteUninstaller "$INSTDIR\uninstall.exe"
@@ -858,7 +862,11 @@ Section Uninstall
 
   ; Delete app associations
 
-  ; Delete deep links
+  ; Delete the deep-link scheme, but only while it still points at this install
+  ReadRegStr $R9 SHCTX "Software\Classes\antysnake\shell\open\command" ""
+  ${If} $R9 == "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\""
+    DeleteRegKey SHCTX "Software\Classes\antysnake"
+  ${EndIf}
 
 
   ; App-owned engines only; user cache stays in APPDATA.

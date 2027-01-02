@@ -2,7 +2,7 @@ import { motion } from "motion/react";
 import type * as React from "react";
 import { useTranslation } from "@/i18n";
 import { LuFolderOpen, LuUserSearch } from "react-icons/lu";
-import { Logo } from "@/components/icons/logo";
+import { AppLogo } from "@/components/icons/app-logo";
 import { RippleButton } from "@/components/ui/ripple";
 import { useMotionAllowed } from "@/hooks/use-motion-allowed";
 import { MOTION_EASE_OUT } from "@/lib/motion";
@@ -44,7 +44,7 @@ function DrawnLogo({ animate }: { animate: boolean }) {
         animate={{ opacity: 1, scale: 1 }}
         transition={{ duration: 0.7, ease: MOTION_EASE_OUT }}
       >
-        <Logo className="size-10 text-muted-foreground" />
+        <AppLogo className="size-10 rounded-lg opacity-60 grayscale" />
       </motion.span>
     </div>
   );

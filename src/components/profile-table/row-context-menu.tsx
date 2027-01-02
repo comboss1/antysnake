@@ -12,6 +12,7 @@ import {
   LuSquareStack,
   LuTag,
   LuTrash2,
+  LuZap,
 } from "react-icons/lu";
 import { ProfileStatusChip } from "@/components/profile-statuses-dialog";
 import {
@@ -42,6 +43,7 @@ export interface RowMenuActions {
   onMoveToGroup?: () => void;
   onOpenFolder?: () => void;
   onSaveTemplate?: () => void;
+  onSaveQuickPreset?: () => void;
   onTrash?: () => void;
 }
 
@@ -156,6 +158,12 @@ export function RowContextMenuContent({
         <ContextMenuItem onSelect={actions.onSaveTemplate}>
           <LuLayoutTemplate />
           Save as template
+        </ContextMenuItem>
+      )}
+      {actions.onSaveQuickPreset && (
+        <ContextMenuItem onSelect={actions.onSaveQuickPreset}>
+          <LuZap />
+          Save as quick preset
         </ContextMenuItem>
       )}
       {actions.onTrash && (

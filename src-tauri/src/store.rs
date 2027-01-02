@@ -24,6 +24,7 @@ impl Dirs {
     pub fn backups(&self) -> PathBuf { self.root.join("backups") }
     pub fn rdp(&self) -> PathBuf { self.root.join("rdp.json") }
     pub fn rdp_tmp(&self) -> PathBuf { self.root.join("rdp-tmp") }
+    pub fn link_tmp(&self) -> PathBuf { self.root.join("link-tmp") }
 
     pub fn ensure(&self) -> std::io::Result<()> {
         fs::create_dir_all(self.root.clone())?;
@@ -31,6 +32,7 @@ impl Dirs {
         fs::create_dir_all(self.logs())?;
         fs::create_dir_all(self.trashdata())?;
         fs::create_dir_all(self.backups().join(crate::validate::IMPORT_DIR))?;
+        fs::create_dir_all(self.link_tmp())?;
         Ok(())
     }
 }
